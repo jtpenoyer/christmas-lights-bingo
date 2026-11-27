@@ -1,0 +1,1 @@
+{"name":"christmas-lights-bingo-tests","private":true,"scripts":{"test":"node e2e.js"},"dependencies":{"playwright":"^1","jsqr":"^1","pngjs":"^7"}}

@@ -1,0 +1,31 @@
+# Christmas Lights Bingo (prototype)
+
+Single self-contained file: **index.html** (inline CSS/JS + embedded QR generator, no CDN, no backend).
+Source pieces: index.src.html, app.css, app.js, qr.js -> `node build.js` rebuilds index.html.
+
+## Use
+1. Host index.html on any static host (GitHub Pages, Netlify Drop, Cloudflare Pages, etc.).
+2. Open the hosted URL -> generator. Enter event name, one team/vehicle per line, goal, theme, free center, item list.
+3. Generate -> per-card Share (text/email via share sheet), Copy link, QR, Open. "Share all links" sends a list.
+4. Each family opens its own link. The whole card (items, goal, theme, team, id) is inside the link (#c=...).
+   Marks, lock-in and timestamp save in that browser's localStorage under the card ID.
+
+Tap = mark. Double-tap a marked square = un-mark. When the goal is complete, a prompt asks to lock in;
+lock-in records the time (local with seconds + ISO) and freezes the card. The certificate can be texted (share sheet / sms:),
+shared or saved as a PNG, and includes a read-only "View card" verification link.
+
+Tests: /workspace/bingo-test/e2e.js (Playwright). Results: test-results.txt. Screenshots: screenshots-review/.
+
+## v2 (review fixes)
+- Organizer code (generator, optional): only a 10-char HMAC fingerprint goes in each card. Locked cards hide Reset; "Organizer reset" appears only if a code was set and requires it.
+- Right after lock-in the certificate opens with a "Text the North Pole!" button (share sheet / SMS) whose text includes card ID + local and ISO lock time.
+- Links are signed: `#c=<payload>&s=<hmac16>`; verification links add `&w=<marks>.<ms>&ws=<hmac16>`. HMAC-SHA256 keyed with a build constant (build.js, override with BINGO_SIGN_KEY; changing it invalidates old links). Mismatch, missing signature, or impossible lock time (before card creation / in the future) shows a red MODIFIED CARD banner and flags the certificate text.
+- Text floor 11px: wider landscape board, compact short-landscape sidebar, emoji-inline/tight modes, soft-hyphen dictionary used only when whole words would get small, shorter default labels.
+- SMS fallback: iOS `sms:?&body=`, others `sms:?body=`.
+- Generator warns on labels > 26 chars and when card links get too long/dense for QR (per row, summary, and in the QR modal).
+- v2.1: generator stores only a derived code key (never the plaintext organizer code; legacy plaintext is migrated on open); "Remove code" button; tamper banner text cleared on genuine links; e2e covers 844x344.
+
+## Live
+https://jtpenoyer.github.io/christmas-lights-bingo/
+
+Tests: serve this folder on http://localhost:8765 (python3 -m http.server 8765), then `cd tests && npm i && npx playwright install chromium && node e2e.js`.

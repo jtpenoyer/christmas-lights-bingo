@@ -1,0 +1,198 @@
+const {chromium}=require('playwright');
+const SS='/workspace/christmas-bingo/screenshots-review/';const BASE='http://localhost:8765/index.html';
+const results=[];const ok=(name,cond,extra)=>{results.push((cond?'PASS ':'FAIL ')+name+(extra?' — '+extra:''));};
+process.on('exit',()=>{console.log(results.join('\n'));console.log(`\nTOTAL ${results.length}: ${results.filter(r=>r.startsWith('PASS')).length} passed, ${results.filter(r=>r.startsWith('FAIL')).length} failed`)});
+const IOS_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+const AND_UA='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
+(async()=>{
+const b=await chromium.launch();
+const mk=async(w,h,opt={})=>{const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:2,isMobile:true,hasTouch:true,userAgent:opt.ua});
+ if(opt.stubShare)await ctx.addInitScript(()=>{window.__shareCalls=[];navigator.share=async d=>{window.__shareCalls.push({text:d.text||'',files:d.files?d.files.length:0})};navigator.canShare=()=>true});
+ if(opt.noShare)await ctx.addInitScript(()=>{try{delete Navigator.prototype.share;delete Navigator.prototype.canShare}catch(e){}navigator.share=undefined;navigator.canShare=undefined;window.__noNav=1});
+ const p=await ctx.newPage();p.on('pageerror',e=>results.push('FAIL pageerror '+e.message));p.on('dialog',d=>d.accept());return {ctx,p}};
+const dismissHelp=async p=>{if(await p.locator('.modal [data-act=ok]').count())await p.locator('.modal [data-act=ok]').tap()};
+// ================= Generator =================
+let {ctx,p}=await mk(390,844);
+await p.goto(BASE);await p.waitForTimeout(500);
+ok('P1 generator default link address is the GitHub Pages URL',(await p.inputValue('#gBase'))==='https://jtpenoyer.github.io/christmas-lights-bingo/');
+ok('F7 no QR/length warning with default list',await p.locator('#gItemWarn').isHidden());
+await p.screenshot({path:SS+'01-generator-iphone.png'});
+await p.fill('#gTeams','The Penoyers\nSleigh Riders\nJingle Jammers\nTeam Griswold');
+await p.selectOption('#gGoal','two');await p.fill('#gCode','rudolph42');
+await p.tap('#gGen');await p.waitForTimeout(600);
+await p.evaluate(()=>{window.__copied=[];navigator.clipboard.writeText=async t=>{window.__copied.push(t)}});await p.locator('[data-gact=copy]').first().tap();await p.waitForTimeout(200);
+ok('P1 copied card link points at GitHub Pages',(await p.evaluate(()=>window.__copied[0]||'')).startsWith('https://jtpenoyer.github.io/christmas-lights-bingo/#c='));
+ok('generator makes 4 cards',await p.locator('.cardrow').count()===4);
+ok('F7 no per-card QR warnings for default list',await p.locator('.cardrow .qrwarn').count()===0);
+await p.screenshot({path:SS+'02-generator-cards.png'});
+const G=await p.evaluate(()=>JSON.parse(localStorage.getItem('xlb:gen')));
+ok('cards unique',new Set(G.cards.map(c=>c.items.slice().sort().join('|'))).size===4);
+ok('F1 organizer code stored only as hash in cards',G.cards.every(c=>c.oh&&c.oh.length===10&&!JSON.stringify(c).includes('rudolph42')));
+const rawLS=await p.evaluate(()=>localStorage.getItem('xlb:gen'));
+ok('C1 generator storage has no plaintext organizer code',!/rudolph42/i.test(rawLS)&&!('code' in JSON.parse(rawLS))&&!!JSON.parse(rawLS).codeKey);
+ok('C1 code field cleared and shows "code set"',(await p.inputValue('#gCode'))===''&&/Code is set/.test(await p.locator('#gCodeState').textContent()));
+await p.reload();await p.waitForTimeout(400);await p.tap('#gGen');await p.waitForTimeout(500);
+const regen=await p.evaluate(()=>JSON.parse(localStorage.getItem('xlb:gen')).cards.map(c=>[c.id,c.oh]));
+const regenOk=await p.evaluate(r=>r.every(([id,oh])=>oh===window.__bingo.orgHash(id,'rudolph42')),regen);
+ok('C1 after reload, new cards still get a valid organizer fingerprint without re-entering the code',regenOk);
+await p.evaluate(g=>localStorage.setItem('xlb:gen',g),JSON.stringify(G));await p.reload();await p.waitForTimeout(300);
+await p.evaluate(()=>{const g=JSON.parse(localStorage.getItem('xlb:gen'));g.code='OldPlainCode';delete g.codeKey;localStorage.setItem('xlb:gen',JSON.stringify(g))});await p.reload();await p.waitForTimeout(400);
+const mig=await p.evaluate(()=>localStorage.getItem('xlb:gen'));ok('C1 legacy plaintext code is migrated to hash on open',!/OldPlainCode/.test(mig)&&!!JSON.parse(mig).codeKey);
+await p.evaluate(g=>localStorage.setItem('xlb:gen',g),rawLS);await p.reload();await p.waitForTimeout(300);
+const links=await p.evaluate(()=>{const G=JSON.parse(localStorage.getItem('xlb:gen'));return G.cards.map(c=>location.href.split('#')[0]+'#'+window.__bingo.cardFrag(c))});
+ok('card links are signed (&s=)',links.every(l=>/&s=[0-9a-f]{16}$/.test(l)),'length '+links[0].length);
+await p.locator('[data-gact=qr]').first().tap();await p.waitForTimeout(300);await p.screenshot({path:SS+'03-generator-qr.png'});
+await p.locator('.modal [data-act=close]').tap();
+// F7 custom long list
+const custom=Array.from({length:40},(_,i)=>`🎄 Custom neighborhood sighting number ${i} with extra words`).join('\n');
+await p.fill('#gItems',custom);await p.waitForTimeout(200);
+const warnTxt=await p.locator('#gItemWarn').textContent();
+ok('F7 generator warns when custom list makes link too long for QR',await p.locator('#gItemWarn').isVisible()&&/QR/.test(warnTxt),warnTxt.slice(0,140));
+ok('F7 generator warns about long item labels',/long/.test(warnTxt));
+await p.tap('#gGen');await p.waitForTimeout(600);
+const rowWarn=await p.locator('.cardrow .qrwarn').count();ok('F7 every long-link card row shows QR warning',rowWarn===4,rowWarn+' rows warned');
+ok('F7 summary QR warning shown',await p.locator('#qrWarnAll').isVisible());
+await p.locator('#gItemWarn').scrollIntoViewIfNeeded();await p.screenshot({path:SS+'16-generator-qr-length-warning.png'});
+await p.locator('[data-gact=qr]').first().tap();await p.waitForTimeout(300);ok('F7 QR modal warns too',await p.locator('.modal .qrwarn').count()===1);
+await p.screenshot({path:SS+'17-generator-qr-too-long.png'});
+await ctx.close();
+// ================= Layout + font floor =================
+const vps=[['iphone-portrait',390,844],['iphone-landscape',844,390],['iphone-landscape-with-bars',844,344],['android-small-portrait',360,740],['android-small-landscape',740,360],['landscape-with-bars',740,300],['iphone-se-landscape',667,330],['ipad-portrait',820,1180],['ipad-landscape',1180,820],['iphone-se',375,667]];
+// three cards that together contain every default item, plus the 24 longest
+const allFrags=await (async()=>{({ctx,p}=await mk(390,844));await p.goto(BASE);const f=await p.evaluate(()=>{const D=window.__bingo.DEFAULT_ITEMS,out=[];const mkc=(items,id)=>window.__bingo.cardFrag({id,event:'Christmas Lights Bingo 2026',team:'The Penoyers',goal:'line',theme:'sweater',free:true,items,ct:Date.now()});
+ for(let k=0;k<3;k++){const it=D.slice(k*24,k*24+24);while(it.length<24)it.push(D[it.length]);out.push(mkc(it,'ALL'+k))}out.push(mkc(D.slice().sort((a,b)=>b.length-a.length).slice(0,24),'LONGX'));return out});await ctx.close();return f})();
+for(const th of ['sweater','vacation']){
+for(const [n,w,h] of vps){({ctx,p}=await mk(w,h));let worst=99,bad=[];
+ for(const fr of (th==='sweater'?allFrags:[links[0].split('#')[1],allFrags[3]])){
+  await p.goto(BASE+'#'+fr);await p.waitForTimeout(450);
+  await p.evaluate(th=>{const s=window.__bingo.state;s.theme=th;s.seenHelp=true;document.querySelectorAll('.modal').forEach(m=>m.remove());document.body.dataset.theme=th},th);
+  const m=await p.evaluate(()=>{const de=document.documentElement;const cells=[...document.querySelectorAll('#grid .cell')];const bad=[];let minFs=99;
+   cells.forEach(c=>{const r=c.getBoundingClientRect(),t=c.firstChild;minFs=Math.min(minFs,parseFloat(t.style.fontSize));if(r.bottom>innerHeight+0.5||r.right>innerWidth+0.5||r.top<0||r.left<0)bad.push('off-screen');if(t.scrollHeight>c.clientHeight+1||t.scrollWidth>c.clientWidth+1||c.dataset.fit==='0')bad.push('clipped:'+t.textContent)});
+   const btns=[...document.querySelectorAll('#cFooter .btn')].filter(b=>b.offsetParent).map(b=>b.getBoundingClientRect()).filter(r=>r.bottom>innerHeight+0.5||r.right>innerWidth+0.5);if(btns.length)bad.push('buttons off-screen');
+   if(de.scrollHeight>innerHeight||de.scrollWidth>innerWidth)bad.push('scroll');return {bad,minFs}});
+  worst=Math.min(worst,m.minFs);bad.push(...m.bad)}
+ ok(`[${th}] ${n} ${w}x${h} fits, no scroll, font >= 11px`,!bad.length&&worst>=11,`min font ${worst}px ${bad.slice(0,3).join(',')}`);
+ if(th==='sweater'&&['android-small-landscape','ipad-portrait','iphone-landscape','landscape-with-bars'].includes(n)){await p.goto(BASE+'#'+allFrags[3]);await p.waitForTimeout(400);await p.evaluate(()=>document.querySelectorAll('.modal').forEach(m=>m.remove()));await p.screenshot({path:SS+`layout-${n}.png`})}
+ await ctx.close();}}
+// ================= Interaction / lock / cert (iPhone, stubbed share) =================
+({ctx,p}=await mk(390,844,{stubShare:true}));
+await p.goto(links[0]);await p.waitForTimeout(600);
+ok('help shown first open',await p.locator('.modal').count()===1);await dismissHelp(p);
+ok('F3 genuine card shows no modified warning',await p.locator('#tamperBanner').isHidden());
+const cell=i=>p.locator(`#grid .cell[data-i="${i}"]`);const marked=i=>cell(i).evaluate(e=>e.classList.contains('marked'));
+await cell(0).tap();ok('single tap marks',await marked(0));
+await p.waitForTimeout(600);await cell(0).tap();await p.waitForTimeout(600);ok('single tap on marked keeps it marked',await marked(0));
+await cell(0).tap();await p.waitForTimeout(120);await cell(0).tap();await p.waitForTimeout(300);ok('double tap unmarks',!(await marked(0)));
+await p.waitForTimeout(600);await cell(1).tap();await p.waitForTimeout(120);await cell(1).tap();await p.waitForTimeout(300);ok('fast double tap on unmarked leaves it marked',await marked(1));
+await cell(12).tap();ok('free center stays marked',await marked(12));
+ok('no zoom after double taps',await p.evaluate(()=>visualViewport.scale)===1);
+for(const i of [3,7,15,19]){await p.waitForTimeout(500);await cell(i).tap()}
+await p.reload();await p.waitForTimeout(600);
+const after=await p.evaluate(()=>window.__bingo.state.marks.map((m,i)=>m?i:-1).filter(i=>i>=0));ok('marks persist after reload',JSON.stringify(after)==='[1,3,7,12,15,19]',JSON.stringify(after));
+await p.screenshot({path:SS+'04-card-midgame-ugly-sweater.png'});
+await p.locator('#btnMenu').tap();ok('F1 unlocked card: normal Reset available',await p.locator('.modal [data-act=reset]').count()===1);await p.locator('.modal [data-act=close]').tap();
+for(const i of [0,2,4]){await p.waitForTimeout(500);await cell(i).tap()}
+await p.waitForTimeout(400);ok('no lock prompt after 1 line (goal=2 lines)',await p.locator('.modal').count()===0);
+for(const i of [10,11,13]){await p.waitForTimeout(500);await cell(i).tap()}
+await p.waitForTimeout(500);await cell(14).tap();await p.waitForTimeout(500);
+ok('lock prompt appears on goal',await p.locator('.modal [data-act=yes]').count()===1);
+await p.screenshot({path:SS+'05-lock-in-prompt.png'});
+await p.locator('.modal [data-act=no]').tap();await p.waitForTimeout(200);
+ok('Bah Humbug dismisses, Lock In button visible',await p.locator('#btnLock').isVisible());
+ok('F5 "Lock In whenever ready" toast is showing after Bah Humbug',await p.locator('#toast').isVisible());
+await p.locator('#btnLock').tap({force:true});await p.waitForTimeout(200);await p.locator('.modal [data-act=yes]').tap({force:true});await p.waitForTimeout(1300);
+const st=await p.evaluate(()=>window.__bingo.state.locked);ok('lock-in timestamp saved',!!(st&&st.iso&&st.local),st&&(st.local+' | '+st.iso));
+ok('certificate shown',await p.locator('.cert').count()===1);
+ok('F5 toast hidden when certificate shows',await p.locator('#toast').isHidden());
+ok('F2 "Text the North Pole!" prompt shown right after lock-in',await p.locator('#btnNorthPole').isVisible());
+await p.screenshot({path:SS+'06-certificate-north-pole-prompt.png'});
+const fitsCert=await p.evaluate(()=>{const b=document.querySelector('.modal .box');return b.scrollHeight<=b.clientHeight+1});ok('certificate + prompt fits on iPhone without scrolling',fitsCert);
+await p.locator('#btnNorthPole').tap({force:true});await p.waitForTimeout(300);
+let calls=await p.evaluate(()=>window.__shareCalls);const npText=calls.length?calls[calls.length-1].text:'';
+ok('F2 North Pole share text includes card ID and lock time',npText.includes('Card ID: '+G.cards[0].id)&&npText.includes(st.local)&&npText.includes(st.iso),npText.split('\n').slice(4,8).join(' | '));
+await p.locator('.modal [data-act=close]').tap();
+await p.waitForTimeout(500);await cell(20).tap();ok('locked card ignores taps',!(await marked(20)));
+await p.locator('#btnMenu').tap();await p.waitForTimeout(200);
+ok('F1 locked card: plain Reset is gone',await p.locator('.modal [data-act=reset]').count()===0);
+ok('F1 locked card with organizer code: Organizer reset offered',await p.locator('.modal [data-act=orgreset]').count()===1);
+await p.screenshot({path:SS+'18-locked-menu-organizer-reset.png'});
+await p.locator('.modal [data-act=orgreset]').tap();await p.fill('#orgCode','wrongcode');await p.locator('.modal [data-act=go]').tap();await p.waitForTimeout(200);
+ok('F1 wrong organizer code rejected, lock kept',(await p.locator('#orgErr').textContent()).includes('Wrong')&&!!(await p.evaluate(()=>window.__bingo.state.locked)));
+await p.screenshot({path:SS+'19-organizer-reset-wrong-code.png'});
+await p.locator('.modal [data-act=cancel]').tap();
+await p.reload();await p.waitForTimeout(600);const st2=await p.evaluate(()=>window.__bingo.state.locked);ok('lock persists after reload',st2&&st2.iso===st.iso);
+await p.screenshot({path:SS+'07-card-locked.png'});
+await p.locator('#btnCert').tap();await p.waitForTimeout(300);
+ok('F2 North Pole prompt only right after lock-in (not on reopen)',await p.locator('#btnNorthPole').count()===0);
+await p.screenshot({path:SS+'06b-certificate.png'});
+await p.locator('.modal [data-act=text]').tap();await p.waitForTimeout(200);await p.locator('.modal [data-act=img]').tap();await p.waitForFunction(()=>window.__shareCalls.length>=2,null,{timeout:8000}).catch(()=>{});
+calls=await p.evaluate(()=>window.__shareCalls);ok('share text + share image invoke navigator.share',calls.length>=2&&calls[calls.length-1].files===1,'calls '+JSON.stringify(calls.map(c=>c.files)));
+const vurl=calls[calls.length-2].text.match(/View card: (\S+)/)[1];ok('verification link is signed (&ws=)',/&ws=[0-9a-f]{16}$/.test(vurl));
+await p.evaluate(()=>{navigator.share=undefined;navigator.canShare=undefined});
+const dl=p.waitForEvent('download');await p.locator('.modal [data-act=dl]').tap();const d=await dl;await d.saveAs(SS+'08-certificate-image.png');ok('certificate PNG downloads',true);
+await p.locator('.modal [data-act=close]').tap();
+// F1 organizer reset with correct code
+await p.locator('#btnMenu').tap();await p.locator('.modal [data-act=orgreset]').tap();await p.fill('#orgCode','Rudolph42');await p.locator('.modal [data-act=go]').tap();await p.waitForTimeout(300);
+ok('F1 correct organizer code (case-insensitive) resets locked card',!(await p.evaluate(()=>window.__bingo.state.locked))&&(await p.evaluate(()=>window.__bingo.state.marks.filter(Boolean).length))===1);
+await ctx.close();
+// F1 locked card WITHOUT organizer code: no reset at all
+({ctx,p}=await mk(390,844));
+const noCode=await (async()=>{await p.goto(BASE);return BASE+'#'+await p.evaluate(()=>window.__bingo.cardFrag({id:'NOCOD',event:'Christmas Lights Bingo 2026',team:'No Code Crew',goal:'corners',theme:'rudolph',free:true,items:window.__bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now()}))})();
+await p.goto(noCode);await p.waitForTimeout(500);await dismissHelp(p);
+for(const i of [0,4,20,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
+await p.locator('.modal [data-act=yes]').tap({force:true});await p.waitForTimeout(1300);await p.locator('.modal [data-act=close]').tap();
+await p.locator('#btnMenu').tap();await p.waitForTimeout(200);
+ok('F1 locked card without organizer code: no reset option at all',await p.locator('.modal [data-act=reset], .modal [data-act=orgreset]').count()===0);
+await p.evaluate(()=>document.querySelectorAll('.modal').forEach(m=>m.remove()));
+await ctx.close();
+// ================= F3 tamper detection =================
+({ctx,p}=await mk(390,844));
+await p.goto(vurl);await p.waitForTimeout(600);
+ok('F3 genuine verification link: read-only, no warning',await p.locator('#verifyBanner').isVisible()&&await p.locator('#tamperBanner').isHidden());
+await p.screenshot({path:SS+'09-verification-view.png'});
+const forge=async(mut)=>{const u=await p.evaluate(([v,mut])=>{const h=v.split('#')[1],P={};h.split('&').forEach(x=>{const k=x.indexOf('=');P[x.slice(0,k)]=x.slice(k+1)});
+ const dec=s=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0))));
+ const enc=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+ const o=dec(P.c);if(mut==='goal')o.g='corners';if(mut==='items'){const d=o.d.split('.');[d[0],d[1]]=[d[1],d[0]];o.d=d.join('.')}if(mut==='team')o.t='Sneaky Elves';
+ if(mut==='goal'||mut==='items'||mut==='team')P.c=enc(o);
+ if(mut==='ts2020'){const w=P.w.split('.');P.w=w[0]+'.'+Date.UTC(2020,11,20,1,0,0)}
+ if(mut==='marks'){const w=P.w.split('.');P.w=(parseInt(w[0],36)|((1<<25)-1)).toString(36)+'.'+w[1]}
+ if(mut==='nosig'){delete P.s;delete P.w;delete P.ws}
+ if(mut==='cardonly'){delete P.w;delete P.ws}
+ return v.split('#')[0]+'#'+Object.entries(P).map(([k,x])=>k+'='+x).join('&')},[vurl,mut]);
+ await p.goto('about:blank');await p.goto(u);await p.waitForTimeout(500);await p.evaluate(()=>document.querySelectorAll('.modal').forEach(m=>m.remove()));
+ return {shown:await p.locator('#tamperBanner').isVisible(),txt:await p.locator('#tamperBanner').textContent()}};
+for(const [mut,label] of [['ts2020','verification link with forged 2020 lock time'],['marks','verification link with edited marks'],['goal','edited goal'],['items','edited items'],['team','edited team name'],['nosig','unsigned card link']]){
+ const r=await forge(mut);ok('F3 '+label+' -> modified-card warning',r.shown,r.txt.slice(0,110));
+ if(mut==='ts2020')await p.screenshot({path:SS+'20-tamper-warning-verification.png'});
+ if(mut==='goal')await p.screenshot({path:SS+'21-tamper-warning-card.png'});}
+await forge('goal');const genuineFrag=await p.evaluate(v=>{const P={};v.split('#')[1].split('&').forEach(x=>{const k=x.indexOf('=');P[x.slice(0,k)]=x.slice(k+1)});return 'c='+P.c+'&s='+P.s},vurl);
+await p.evaluate(f=>{location.hash=f},genuineFrag);await p.waitForTimeout(500);
+ok('C2 tampered -> genuine (in-page nav): banner hidden AND old text cleared',await p.locator('#tamperBanner').isHidden()&&(await p.locator('#tamperBanner').textContent())==='');
+const r0=await forge('cardonly');ok('F3 genuine card link (from verification link) -> no warning',!r0.shown);
+await ctx.close();
+// ================= F6 SMS fallback =================
+for(const [ua,name,prefix] of [[IOS_UA,'iOS','sms:?&body='],[AND_UA,'Android','sms:?body=']]){
+ ({ctx,p}=await mk(390,844,{ua,noShare:true}));await p.goto(BASE);
+ const href=await p.evaluate(()=>window.__bingo.smsHref('hi there'));ok(`F6 ${name} sms href uses ${prefix}`,href===prefix+'hi%20there',href);
+ await p.goto(noCode.replace('NOCOD','x').replace(/#.*/,'')+'#'+(await p.evaluate(()=>window.__bingo.cardFrag({id:'SMS'+Math.random().toString(36).slice(2,5).toUpperCase(),event:'E',team:'T',goal:'corners',theme:'candy',free:true,items:window.__bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now()}))));
+ await p.waitForTimeout(900);await dismissHelp(p);for(const i of [0,4,20,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
+ await p.locator('.modal [data-act=yes]').tap({force:true});await p.waitForTimeout(1300);
+ await p.evaluate(()=>{window.__nav=null;});await p.locator('#btnNorthPole').tap({force:true}).catch(()=>{});await p.waitForTimeout(300);
+ const opened=await p.evaluate(()=>window.__lastOpenedUrl||'').catch(()=>'');ok(`F6 ${name} no-share fallback opens ${prefix} with card ID`,opened.startsWith(prefix)&&decodeURIComponent(opened).includes('Card ID: SMS'),opened.slice(0,40));
+ await ctx.close();}
+// ================= theme screenshots =================
+for(const [th,f] of [['vacation','10-card-midgame-griswold-vacation.png'],['rudolph','11-card-midgame-rudolph.png'],['wonderland','12-card-midgame-winter-wonderland.png'],['candy','13-card-midgame-candy-cane.png']]){
+ ({ctx,p}=await mk(390,844));await p.goto(links[1]);await p.waitForTimeout(500);await dismissHelp(p);
+ await p.locator('#btnMenu').tap();await p.locator(`[data-act="th:${th}"]`).tap();await p.locator('.modal [data-act=close]').tap();
+ for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
+ await p.waitForTimeout(400);await p.screenshot({path:SS+f});
+ await p.reload();await p.waitForTimeout(500);ok(`theme ${th} persists after reload`,await p.evaluate(()=>document.body.dataset.theme)===th);
+ await ctx.close();}
+({ctx,p}=await mk(740,300));await p.goto(links[2]);await p.waitForTimeout(500);await dismissHelp(p);for(const i of [1,5,9,12,16]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
+await p.waitForTimeout(2000);await p.screenshot({path:SS+'14-card-android-landscape-740x300.png'});await p.locator('#btnMenu').tap();await p.waitForTimeout(200);await p.screenshot({path:SS+'15-theme-picker.png'});await ctx.close();
+({ctx,p}=await mk(390,844));await p.goto(links[3]);await p.waitForTimeout(900);await dismissHelp(p);for(const i of [2,6,11,18,22]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
+await p.waitForTimeout(1500);await p.screenshot({path:SS+'22-card-new-list.png'});
+ok('new default list has 69 items',await p.evaluate(()=>window.__bingo.DEFAULT_ITEMS.length)===69);await ctx.close();
+await b.close();
+})();

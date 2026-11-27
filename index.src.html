@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#b3121f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lights Bingo">
+<meta name="format-detection" content="telephone=no">
+<title>Christmas Lights Bingo</title>
+<style>/*CSS*/</style>
+</head>
+<body data-theme="sweater">
+<div id="app">
+ <section id="gen" class="screen">
+  <div class="bgpat"></div><div class="snow"></div>
+  <div class="lights"></div>
+  <div class="genscroll"><div class="gwrap">
+   <h1 class="gtitle">🎄 Christmas Lights Bingo 🎄</h1>
+   <div class="gsub">Card Generator · one card per car · share by text, email, or QR</div>
+   <div class="panel">
+    <h3>1. The Event</h3>
+    <label for="gEvent">Event name</label><input id="gEvent" type="text" maxlength="60">
+    <label for="gTeams">Teams / vehicles (one per line, one card each)</label><textarea id="gTeams" style="min-height:110px"></textarea>
+    <div class="grid2">
+     <div><label for="gGoal">Bingo goal</label><select id="gGoal"></select></div>
+     <div><label for="gTheme">Card theme</label><select id="gTheme"></select></div>
+    </div>
+    <label><input id="gFree" type="checkbox"> ⭐ Free center square</label>
+    <label for="gCode">🔑 Organizer code (optional, keep it secret)</label><input id="gCode" type="text" autocomplete="off" maxlength="40" placeholder="e.g. rudolph42">
+    <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><span id="gCodeState" class="hint" style="flex:1"></span><button class="btn hidden" id="gCodeClear" type="button">✖ Remove code</button></div>
+    <div class="hint">Only needed to reset a card after it is locked in. Without a code, locked cards can never be reset. Only a scrambled fingerprint of the code goes into the card links.</div>
+   </div>
+   <div class="panel">
+    <h3>2. Things to Spot</h3>
+    <div class="hint">One item per line. An emoji at the start shows up as the square’s picture. Each card randomly picks 24 (or 25) from this list.</div>
+    <textarea id="gItems" style="min-height:220px"></textarea>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px"><span id="gCount" class="hint"></span><button class="btn" id="gReset">↺ Default list</button></div>
+    <div id="gItemWarn" class="warn hidden"></div>
+   </div>
+   <div class="panel">
+    <h3>3. Make the Cards</h3>
+    <label for="gBase">Link address of this app (where it is hosted)</label><input id="gBase" type="url">
+    <div id="fileWarn" class="warn hidden">⚠️ You opened this app as a local file. Links made from a file only work on this device. Put index.html on a web host (GitHub Pages, Netlify, etc.) and paste that address above.</div>
+    <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn big" id="gGen" style="font-size:19px">🎁 Generate unique cards</button><button class="btn" id="gPreview">👀 Preview a card</button></div>
+   </div>
+   <div class="panel hidden" id="cardsPanel">
+    <h3>4. Send them out 📬</h3>
+    <div class="hint">Send each family <b>their own link</b> (Share opens your text/email apps). Or show the QR code for them to scan with their camera.</div>
+    <div id="qrWarnAll" class="warn hidden"></div><div id="cardList"></div>
+    <div style="margin-top:12px"><button class="btn big" id="gShareAll">📤 Share all links in one message</button></div>
+   </div>
+   <div class="hint" style="text-align:center;color:var(--ink);text-shadow:1px 1px 0 var(--bg2)">Everything runs on the phone. No app store, no account, no server.</div>
+  </div></div>
+ </section>
+ <section id="card" class="screen">
+  <div class="bgpat"></div><div class="snow"></div>
+  <div class="lights"></div>
+  <div id="verifyBanner" class="verifybanner hidden"></div>
+  <div id="tamperBanner" class="tamperbanner hidden"></div>
+  <div class="cardmain">
+   <div class="side">
+    <div class="hdr"><div class="ev" id="cEv"></div><div class="team" id="cTeam"></div><div class="goalpill" id="cGoal"></div><div class="status" id="cStatus"></div></div>
+    <div id="lockBanner" class="lockbanner hidden"></div>
+    <div class="footer" id="cFooter">
+     <button class="btn gold pulse hidden" id="btnLock">🔒 LOCK IN!</button>
+     <button class="btn gold hidden" id="btnCert">🏆 Certificate</button>
+     <button class="btn" id="btnMenu">🎨 Theme</button>
+     <button class="btn" id="btnHelp">❓ Help</button>
+    </div>
+   </div>
+   <div class="boardwrap" id="boardwrap"><div class="board" id="board"><div class="letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div><div class="grid" id="grid"></div></div></div>
+  </div>
+ </section>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script>/*QR*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
