@@ -56,6 +56,10 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .status{font-size:clamp(11px,3vw,15px);font-weight:700;margin-top:2px;color:var(--ink);opacity:.95;text-shadow:1px 1px 0 var(--bg2)}
 .boardwrap{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;padding:4px 0}
 .board{display:flex;flex-direction:column;background:var(--bg2);padding:1.4%;border-radius:14px;box-shadow:0 0 0 4px var(--accent2),0 0 0 8px var(--accent),0 8px 30px rgba(0,0,0,.45)}
+.cardbanner{flex:0 0 auto;text-align:center;font-weight:800;font-size:11px;line-height:1.15;padding:2px 4px 1px;color:var(--accent2);text-shadow:1px 1px 0 var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.2px}
+[data-theme=sweater] .cardbanner{color:#fff8e7;text-shadow:1px 1px 0 #1a6b3c}
+[data-theme=wonderland] .cardbanner{color:#0d3b66;text-shadow:0 0 4px #fff}
+[data-theme=candy] .cardbanner{color:#fff;text-shadow:1px 1px 0 #e0115f}
 .letters{display:grid;grid-template-columns:repeat(5,1fr);flex:0 0 auto}
 .letters span{display:flex;align-items:center;justify-content:center;font-family:var(--hdrfont,inherit);font-weight:900;color:var(--accent2);text-shadow:2px 2px 0 var(--accent),0 0 10px rgba(255,255,255,.4)}
 .grid{flex:1 1 0;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:1.2%}
@@ -140,7 +144,11 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .qrbox svg{display:block;width:100%;height:auto}
 [data-theme=sweater] .ev,[data-theme=sweater] .gtitle{color:#8b121a;text-shadow:0 1px 0 #fff,2px 2px 0 #fff,0 0 10px #fff,0 0 18px rgba(255,248,231,.95)}
 [data-theme=sweater] .team,[data-theme=sweater] .status,[data-theme=sweater] .gsub{text-shadow:0 1px 0 #fff,0 0 6px #fff,1px 1px 0 #fff}
-[data-theme=sweater] .letters span{color:#c41e30;text-shadow:2px 2px 0 #1a6b3c,0 0 8px #fff}
+/* Sweater BINGO letters: A (default, data-bingo=a) cream text + green shadow.
+   B (data-bingo=b) green text + cream shadow. Swap the body data-bingo attribute to try the other. */
+[data-theme=sweater]{--bingoink:#fff8e7;--bingoshade:#1a6b3c}
+[data-theme=sweater][data-bingo=b]{--bingoink:#1a6b3c;--bingoshade:#fff8e7}
+[data-theme=sweater] .letters span{color:var(--bingoink);text-shadow:2px 2px 0 var(--bingoshade),-1px -1px 0 var(--bingoshade),0 0 8px rgba(255,248,231,.45)}
 [data-theme=wonderland] .ev,[data-theme=wonderland] .gtitle{color:#1f6fc0;text-shadow:2px 2px 0 #fff,0 0 10px #fff}
 [data-theme=wonderland] .team,[data-theme=wonderland] .status,[data-theme=wonderland] .gsub{text-shadow:0 0 4px #fff}
 [data-theme=candy] .ev,[data-theme=candy] .gtitle{color:#e0115f;text-shadow:2px 2px 0 #fff,0 0 8px #fff}
@@ -166,12 +174,23 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 #card.short .boardwrap{padding:0}
 #card.short .board{padding:.8%;box-shadow:0 0 0 2px var(--accent2),0 0 0 4px var(--accent)}
 #card.short .grid{gap:.8%}
-.modal .box.fresh{padding:12px}
-.box.fresh .cert{padding:12px 10px}
+.modal .box.fresh{padding:8px 8px 10px}
 .box.fresh .cert .mini,.box.fresh .cert .seal{display:none}
-.box.fresh .cert .tm{font-size:clamp(20px,6vw,30px)}
-.box.fresh .row{margin-top:8px}
-.box.fresh .northpole{padding:10px;margin-bottom:10px}
+.cert .claim{margin:8px 8px 0;font-weight:700;line-height:1.35}
+.cert .festoon{font-size:22px;margin-top:6px}
+.box.fresh{padding:8px 8px 10px}
+.box.fresh .northpole{padding:8px 10px;margin-bottom:8px;font-size:13px;line-height:1.3}
+.box.fresh .northpole .npt{font-size:clamp(18px,5.2vw,24px)}
+.box.fresh .northpole .btn{margin-top:6px;font-size:16px;padding:8px 10px}
+.box.fresh .testbadge{padding:6px;margin-bottom:6px}
+.box.fresh .cert{padding:8px 8px 6px}
+.box.fresh .cert .ttl{font-size:clamp(22px,6.2vw,32px)}
+.box.fresh .cert .tm{font-size:clamp(18px,5.4vw,28px)}
+.box.fresh .cert .big{font-size:clamp(15px,4.2vw,20px)}
+.box.fresh .cert .sm{font-size:12px}
+.box.fresh .cert .claim{margin:4px 6px 0;font-size:12px;line-height:1.25}
+.box.fresh .cert .festoon{display:none}
+.box.fresh .row{margin-top:6px}
 /* trivia gate */
 .modal .box.quizbox{padding:12px 12px 14px;max-width:min(520px,96vw)}
 .quiz .qhat{font-family:var(--hdrfont,inherit);font-weight:900;color:var(--accent);font-size:clamp(16px,4.5vw,22px);text-shadow:1px 1px 0 var(--accent2)}
@@ -208,3 +227,7 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .testbanner{position:absolute;top:0;left:0;right:0;z-index:6;background:#ffd400;color:#3b220f;font-weight:900;text-align:center;padding:3px 8px;font-size:12px;line-height:1.2;border-bottom:3px dashed #c8102e;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .testbadge{background:#ffd400;color:#3b220f;font-weight:900;border-radius:10px;padding:8px;margin-bottom:10px;border:3px dashed #c8102e}
 .btn.testopen{background:#ffd400;color:#3b220f;border:2px solid #c8102e}
+
+.imgpreview{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:10px}
+.imgpreview img{max-width:min(92vw,520px);max-height:70vh;border-radius:12px;box-shadow:0 8px 30px #000;background:#fff}
+.imgpreview p{color:#fff;font-weight:800;text-align:center;margin:0}

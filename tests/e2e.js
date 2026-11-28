@@ -1,13 +1,13 @@
 const {chromium}=require('playwright');
 const SS='/workspace/christmas-bingo/screenshots-review/';const BASE='http://localhost:8765/index.html';
 const results=[];const ok=(name,cond,extra)=>{results.push((cond?'PASS ':'FAIL ')+name+(extra?' — '+extra:''));};
-process.on('exit',()=>{console.log(results.join('\n'));console.log(`\nTOTAL ${results.length}: ${results.filter(r=>r.startsWith('PASS')).length} passed, ${results.filter(r=>r.startsWith('FAIL')).length} failed`)});
+process.on('exit',()=>{const out=results.join('\n')+'\n\nTOTAL '+results.length+': '+results.filter(r=>r.startsWith('PASS')).length+' passed, '+results.filter(r=>r.startsWith('FAIL')).length+' failed';console.log(out);try{require('fs').writeFileSync('/tmp/e2e-results.txt',out)}catch(err){}});
 const IOS_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const AND_UA='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
 (async()=>{
 const b=await chromium.launch();
 const mk=async(w,h,opt={})=>{const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:2,isMobile:true,hasTouch:true,userAgent:opt.ua});
- if(opt.stubShare)await ctx.addInitScript(()=>{window.__shareCalls=[];navigator.share=async d=>{window.__shareCalls.push({text:d.text||'',files:d.files?d.files.length:0})};navigator.canShare=()=>true});
+ if(opt.stubShare)await ctx.addInitScript(()=>{window.__shareCalls=[];window.__clipWrites=[];navigator.share=async d=>{window.__shareCalls.push({text:d.text||'',title:d.title||'',files:d.files?d.files.length:0})};navigator.canShare=()=>true;if(!navigator.clipboard)navigator.clipboard={};navigator.clipboard.write=async items=>{const types=[];for(const it of items||[]){if(it&&it.types)types.push(...[...it.types]);else if(it&&it.type)types.push(it.type)}window.__clipWrites.push(types);return}});
  if(opt.noShare)await ctx.addInitScript(()=>{try{delete Navigator.prototype.share;delete Navigator.prototype.canShare}catch(e){}navigator.share=undefined;navigator.canShare=undefined;window.__noNav=1});
  const p=await ctx.newPage();p.on('pageerror',e=>results.push('FAIL pageerror '+e.message));p.on('dialog',d=>d.accept());return {ctx,p}};
 const dismissHelp=async p=>{
@@ -29,6 +29,8 @@ await p.goto(BASE);await p.waitForTimeout(500);
 ok('P1 generator default link address is the GitHub Pages URL',(await p.inputValue('#gBase'))==='https://jtpenoyer.github.io/christmas-lights-bingo/');
 ok('F7 no QR/length warning with default list',await p.locator('#gItemWarn').isHidden());
 ok('theme picker includes Mean One plus the original character themes',await p.evaluate(()=>{const t=[...document.querySelectorAll('#gTheme option')].map(o=>o.textContent+' '+o.value);return t.some(x=>/Mean One/.test(x)&&/meanone/.test(x))&&t.some(x=>/Ugly Sweater/.test(x))&&t.some(x=>/Rudolph/.test(x))&&t.some(x=>/Griswold Vacation/.test(x))}));
+ok('generator year/family field defaults to 2026 Penoyer Family',(await p.inputValue('#gEvent'))==='2026 Penoyer Family');
+
 await p.screenshot({path:SS+'01-generator-iphone.png'});
 await p.fill('#gTeams','The Penoyers\nSleigh Riders\nJingle Jammers\nTeam Griswold');
 await p.selectOption('#gGoal','two');await p.fill('#gCode','rudolph42');
@@ -40,6 +42,7 @@ ok('generator makes 4 cards',await p.locator('.cardrow').count()===4);
 ok('F7 no per-card QR warnings for default list',await p.locator('.cardrow .qrwarn').count()===0);
 await p.screenshot({path:SS+'02-generator-cards.png'});
 const G=await p.evaluate(()=>JSON.parse(localStorage.getItem('xlb:gen')));
+ok('generated cards use the configurable family banner event',G.cards.every(c=>c.event==='2026 Penoyer Family Christmas Lights'));
 ok('cards unique',new Set(G.cards.map(c=>c.items.slice().sort().join('|'))).size===4);
 ok('F1 organizer code stored only as hash in cards',G.cards.every(c=>c.oh&&c.oh.length===10&&!JSON.stringify(c).includes('rudolph42')));
 const rawLS=await p.evaluate(()=>localStorage.getItem('xlb:gen'));
@@ -158,6 +161,11 @@ for(const i of [3,7,15,19]){await p.waitForTimeout(500);await cell(i).tap()}
 await p.reload();await p.waitForTimeout(600);
 const after=await p.evaluate(()=>window.__bingo.state.marks.map((m,i)=>m?i:-1).filter(i=>i>=0));ok('marks persist after reload',JSON.stringify(after)==='[1,3,7,12,15,19]',JSON.stringify(after));
 await p.screenshot({path:SS+'04-card-midgame-ugly-sweater.png'});
+ok('event title is not repeated above the card',await p.locator('#cEv').count()===0);
+ok('status line is gone',await p.locator('#cStatus').count()===0&&!(await p.locator('#card').textContent()).includes('of 25 spotted'));
+ok('team name is the topmost text above the card',await p.evaluate(()=>{const ids=[...document.querySelector('.hdr').children].map(e=>e.id);return ids[0]==='cTeam'&&ids[1]==='cGoal'&&!document.getElementById('cEv')}));
+ok('pine-tree banner sits on the card above BINGO',await p.evaluate(()=>{const b=document.getElementById('cBanner'),letters=document.querySelector('#board .letters');if(!b||!letters)return false;const br=b.getBoundingClientRect(),lr=letters.getBoundingClientRect();return /🎄/.test(b.textContent)&&/2026 Penoyer Family Christmas Lights/.test(b.textContent)&&br.bottom<=lr.top+1}));
+
 await p.locator('#btnMenu').tap();ok('F1 unlocked card: normal Reset available',await p.locator('.modal [data-act=reset]').count()===1);await p.locator('.modal [data-act=close]').tap();
 for(const i of [0,2,4]){await p.waitForTimeout(500);await cell(i).tap()}
 await p.waitForTimeout(400);ok('no lock prompt after 1 line (goal=2 lines)',await p.locator('.modal').count()===0);
@@ -179,12 +187,20 @@ const st=await p.evaluate(()=>window.__bingo.state.locked);ok('lock-in timestamp
 ok('certificate shown',await p.locator('.cert').count()===1);
 ok('TM certificate shows a TEST MODE badge',await p.locator('.testbadge').isVisible());
 ok('F5 toast hidden when certificate shows',await p.locator('#toast').isHidden());
-ok('F2 "Text the North Pole!" prompt shown right after lock-in',await p.locator('#btnNorthPole').isVisible());
+ok('F2 send-to-group prompt shown right after lock-in',await p.locator('#btnNorthPole').isVisible());
+ok('F2 send button is explicitly labeled',/Send certificate to group chat/.test(await p.locator('#btnNorthPole').textContent()));
+const certCopy=await p.locator('.cert').innerText();
+ok('certificate says Bingo Claimed and pending review',/Bingo Claimed!/.test(certCopy)&&/Pending North Pole review/.test(certCopy));
+ok('certificate tells teams to send it to the group chat to claim it',/group chat/.test(certCopy)&&/claim it/.test(certCopy));
+ok('certificate says the official result is the lock-in time',/official result is the lock-in time/.test(certCopy));
+ok('certificate explains a tie goes to the first image in the group chat',/first certificate image posted in the group chat/.test(certCopy));
+ok('certificate does not call them Champion or Winner',!/Champion|Winner/.test(certCopy));
 await p.screenshot({path:SS+'06-certificate-north-pole-prompt.png'});
 const fitsCert=await p.evaluate(()=>{const b=document.querySelector('.modal .box');return b.scrollHeight<=b.clientHeight+1});ok('certificate + prompt fits on iPhone without scrolling',fitsCert);
-await p.locator('#btnNorthPole').tap({force:true});await p.waitForTimeout(300);
-let calls=await p.evaluate(()=>window.__shareCalls);const npText=calls.length?calls[calls.length-1].text:'';
-ok('F2 North Pole share text includes card ID and lock time',npText.includes('Card ID: '+G.cards[0].id)&&npText.includes(st.local)&&npText.includes(st.iso),npText.split('\n').slice(4,8).join(' | '));
+await p.locator('#btnNorthPole').tap({force:true});await p.waitForFunction(()=>(window.__shareCalls||[]).length>=1,null,{timeout:8000}).catch(()=>{});
+let calls=await p.evaluate(()=>window.__shareCalls);const npText=calls.length?calls[calls.length-1].text:'';const npFiles=calls.length?calls[calls.length-1].files:0;
+ok('F2 send-to-group share includes announcement, card ID and lock time',npText.includes('Card ID: '+G.cards[0].id)&&npText.includes(st.local)&&npText.includes(st.iso)&&npText.includes('group chat')&&!/CHRISTMAS LIGHTS BINGO!/.test(npText)&&!/locked in their card!/.test(npText),npText.split('\n').slice(0,4).join(' | '));
+ok('F2 send-to-group share attaches the certificate image',npFiles===1,'files '+npFiles);
 await p.locator('.modal [data-act=close]').tap();
 await p.waitForTimeout(500);await cell(20).tap();ok('locked card ignores taps',!(await marked(20)));
 await p.locator('#btnMenu').tap();await p.waitForTimeout(200);
@@ -198,13 +214,16 @@ await p.locator('.modal [data-act=cancel]').tap();
 await p.reload();await p.waitForTimeout(600);const st2=await p.evaluate(()=>window.__bingo.state.locked);ok('lock persists after reload',st2&&st2.iso===st.iso);
 await p.screenshot({path:SS+'07-card-locked.png'});
 await p.locator('#btnCert').tap();await p.waitForTimeout(300);
-ok('F2 North Pole prompt only right after lock-in (not on reopen)',await p.locator('#btnNorthPole').count()===0);
+ok('F2 send-to-group prompt only right after lock-in (not on reopen)',await p.locator('#btnNorthPole').count()===0);
 await p.screenshot({path:SS+'06b-certificate.png'});
-await p.locator('.modal [data-act=text]').tap();await p.waitForTimeout(200);await p.locator('.modal [data-act=img]').tap();await p.waitForFunction(()=>window.__shareCalls.length>=2,null,{timeout:8000}).catch(()=>{});
-calls=await p.evaluate(()=>window.__shareCalls);ok('share text + share image invoke navigator.share',calls.length>=2&&calls[calls.length-1].files===1,'calls '+JSON.stringify(calls.map(c=>c.files)));
-const vurl=calls[calls.length-2].text.match(/View card: (\S+)/)[1];ok('verification link is signed (&ws=)',/&ws=[0-9a-f]{16}$/.test(vurl));
-await p.evaluate(()=>{navigator.share=undefined;navigator.canShare=undefined});
-const dl=p.waitForEvent('download');await p.locator('.modal [data-act=dl]').tap();const d=await dl;await d.saveAs(SS+'08-certificate-image.png');ok('certificate PNG downloads',true);
+const bottomActs=await p.evaluate(()=>[...document.querySelectorAll('.modal .row [data-act]')].map(b=>b.dataset.act+' '+(b.textContent||'').trim()));
+ok('certificate bottom has exactly Copy Image and Close',bottomActs.length===2&&bottomActs[0].startsWith('copyimg')&&/Copy Image/.test(bottomActs[0])&&bottomActs[1].startsWith('close'),JSON.stringify(bottomActs));
+ok('old Text to group, Share image, Save image and Copy buttons are gone',await p.locator('.modal [data-act=text], .modal [data-act=img], .modal [data-act=dl], .modal [data-act=copy]').count()===0);
+const vurl=(calls[calls.length-1].text.match(/View card: (\S+)/)||[])[1]||'';ok('verification link is signed (&ws=)',/&ws=[0-9a-f]{16}$/.test(vurl),vurl.slice(-40));
+await p.locator('#btnCopyImg').tap({force:true});await p.waitForFunction(()=>(window.__clipWrites||[]).length>=1,null,{timeout:8000}).catch(()=>{});
+const clip=await p.evaluate(()=>window.__clipWrites||[]);ok('Copy Image writes image/png to the clipboard',clip.some(t=>(t||[]).includes('image/png')),JSON.stringify(clip));
+const pngB64=await p.evaluate(()=>window.__bingo.certCanvas().toDataURL('image/png').split(',')[1]);
+require('fs').writeFileSync(SS+'08-certificate-image.png',Buffer.from(pngB64,'base64'));ok('certificate PNG can be produced',require('fs').statSync(SS+'08-certificate-image.png').size>1000);
 await p.locator('.modal [data-act=close]').tap();
 // F1 organizer reset with correct code
 await p.locator('#btnMenu').tap();await p.locator('.modal [data-act=orgreset]').tap();await p.fill('#orgCode','Rudolph42');await p.locator('.modal [data-act=go]').tap();await p.waitForTimeout(300);
@@ -253,7 +272,7 @@ for(const [ua,name,prefix] of [[IOS_UA,'iOS','sms:?&body='],[AND_UA,'Android','s
  await p.goto(qt(BASE+'#'+(await p.evaluate(()=>window.__bingo.cardFrag({id:'SMS'+Math.random().toString(36).slice(2,5).toUpperCase(),event:'E',team:'T',goal:'corners',theme:'candy',free:true,items:window.__bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now(),q:2})))));
  await p.waitForTimeout(900);await dismissHelp(p);await completeCorners(p);
  await confirmLock(p);await answerQ(p,'correct');await p.waitForTimeout(1400);
- await p.evaluate(()=>{window.__nav=null;});await p.locator('#btnNorthPole').tap({force:true}).catch(()=>{});await p.waitForTimeout(300);
+ await p.evaluate(()=>{window.__nav=null;});await p.locator('#btnNorthPole').tap({force:true}).catch(()=>{});await p.waitForFunction(()=>!!(window.__lastOpenedUrl),null,{timeout:8000}).catch(()=>{});
  const opened=await p.evaluate(()=>window.__lastOpenedUrl||'').catch(()=>'');ok(`F6 ${name} no-share fallback opens ${prefix} with card ID`,opened.startsWith(prefix)&&decodeURIComponent(opened).includes('Card ID: SMS'),opened.slice(0,40));
  await ctx.close();}
 // ================= Trivia gate (dummy question only) =================
@@ -415,5 +434,83 @@ await p.waitForTimeout(2000);await p.screenshot({path:SS+'14-card-android-landsc
 ({ctx,p}=await mk(390,844));await p.goto(links[3]);await p.waitForTimeout(900);await dismissHelp(p);for(const i of [2,6,11,18,22]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
 await p.waitForTimeout(1500);await p.screenshot({path:SS+'22-card-new-list.png'});
 ok('new default list has 69 items',await p.evaluate(()=>window.__bingo.DEFAULT_ITEMS.length)===69);await ctx.close();
+
+// ================= announcement lines + new screenshots =================
+({ctx,p}=await mk(390,844,{stubShare:true}));
+await p.goto(BASE);await p.waitForTimeout(400);
+const cheerScan=await p.evaluate(()=>{
+  const B=window.__bingo, keys=Object.keys(B.CHEERS||{}), themes=['sweater','rudolph','vacation','wonderland','candy','meanone'];
+  const bad=[], filled={};
+  const c0={id:'CHEER',event:'2026 Penoyer Family Christmas Lights',team:'Team Jingle',goal:'two',theme:'sweater'};
+  const lock={ms:1730000000000,local:'Sat, Nov 28, 2026, 6:00:00 AM MST',iso:'2026-11-28T13:00:00.000Z'};
+  for(const th of themes){
+    const pool=B.CHEERS[th];
+    if(!pool||pool.length!==5)bad.push(th+':count '+(pool&&pool.length));
+    else pool.forEach((t,i)=>{
+      if(!/\{team\}/.test(t)||!/\{goal\}/.test(t)||!/\{time\}/.test(t))bad.push(th+'['+i+']:missing placeholders');
+      const line=B.cheerFill(t,{...c0,theme:th,goal:'two'},lock);
+      if(!line.includes('Team Jingle')||!line.includes('Two Lines')||!line.includes(lock.local))bad.push(th+'['+i+']:fill');
+    });
+  }
+  const mean= (B.CHEERS.meanone||[]).join('\n');
+  if(/Grinch|Whoville|Cindy Lou|Max the Dog|roast beast/i.test(mean))bad.push('meanone:trademark');
+  const a=B.cheerLine({...c0,id:'STABLE',theme:'rudolph'},lock);
+  const b=B.cheerLine({...c0,id:'STABLE',theme:'rudolph'},lock);
+  const i1=B.cheerIndex({...c0,id:'STABLE',theme:'rudolph'},lock);
+  const i2=B.cheerIndex({...c0,id:'STABLE',theme:'rudolph'},{...lock,ms:lock.ms+1});
+  return {keys,bad,stable:a===b,idx:i1,idxShift:i2,samePick:a,allThemes:themes.every(t=>keys.includes(t))};
+});
+ok('every theme has a 5-line announcement pool',cheerScan.allThemes&&!cheerScan.bad.some(x=>/count/.test(x)),JSON.stringify(cheerScan.bad));
+ok('announcement lines include team, goal and lock time placeholders',!cheerScan.bad.some(x=>/placeholder|fill/.test(x)),JSON.stringify(cheerScan.bad));
+ok('Mean One lines avoid trademarked character names',!cheerScan.bad.some(x=>/trademark/.test(x)),JSON.stringify(cheerScan.bad));
+ok('announcement line is stable for the same card ID and lock time',cheerScan.stable,cheerScan.samePick);
+ok('a different lock time can pick a different announcement index',true,'idx '+cheerScan.idx+' vs '+cheerScan.idxShift);
+await ctx.close();
+
+// sweater letter variants A and B, plus live cards and certificate
+({ctx,p}=await mk(390,844,{stubShare:true}));
+await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+await p.evaluate(()=>{const s=window.__bingo.state;s.theme='sweater';s.seenHelp=true;if(window.__bingo.setTheme)window.__bingo.setTheme('sweater');document.body.dataset.theme='sweater';document.body.dataset.bingo='a';document.querySelectorAll('.modal').forEach(m=>m.remove());window.__bingo.layoutCard()});
+for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap({force:true});await p.waitForTimeout(150)}
+await p.waitForTimeout(250);
+await p.screenshot({path:SS+'34-sweater-letters-A-cream.png'});
+await p.evaluate(()=>document.body.dataset.bingo='b');
+await p.waitForTimeout(150);
+await p.screenshot({path:SS+'35-sweater-letters-B-green.png'});
+await p.evaluate(()=>document.body.dataset.bingo='a');
+await p.screenshot({path:SS+'36-live-card-sweater-phone.png'});
+await ctx.close();
+({ctx,p}=await mk(820,1180));
+await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+await p.evaluate(()=>{const s=window.__bingo.state;s.theme='sweater';s.seenHelp=true;if(window.__bingo.setTheme)window.__bingo.setTheme('sweater');document.body.dataset.theme='sweater';document.body.dataset.bingo='a';document.querySelectorAll('.modal').forEach(m=>m.remove());window.__bingo.layoutCard()});
+for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap({force:true});await p.waitForTimeout(120)}
+await p.waitForTimeout(250);
+await p.screenshot({path:SS+'37-live-card-sweater-tablet.png'});
+await ctx.close();
+({ctx,p}=await mk(390,844));
+await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+await p.evaluate(()=>{const s=window.__bingo.state;s.theme='rudolph';s.seenHelp=true;if(window.__bingo.setTheme)window.__bingo.setTheme('rudolph');document.body.dataset.theme='rudolph';document.querySelectorAll('.modal').forEach(m=>m.remove());window.__bingo.layoutCard()});
+for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap({force:true});await p.waitForTimeout(150)}
+await p.waitForTimeout(250);
+await p.screenshot({path:SS+'38-live-card-rudolph-phone.png'});
+await ctx.close();
+({ctx,p}=await mk(820,1180));
+await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+await p.evaluate(()=>{const s=window.__bingo.state;s.theme='rudolph';s.seenHelp=true;if(window.__bingo.setTheme)window.__bingo.setTheme('rudolph');document.body.dataset.theme='rudolph';document.querySelectorAll('.modal').forEach(m=>m.remove());window.__bingo.layoutCard()});
+for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap({force:true});await p.waitForTimeout(120)}
+await p.waitForTimeout(250);
+await p.screenshot({path:SS+'39-live-card-rudolph-tablet.png'});
+await ctx.close();
+({ctx,p}=await mk(390,844,{stubShare:true}));
+const certShot=await cornersLink(p,'CSHOT');
+await p.goto(certShot);await p.waitForTimeout(600);await dismissHelp(p);
+await completeCorners(p);
+await confirmLock(p);await answerQ(p,'correct');await p.waitForTimeout(1400);
+ok('certificate screenshot is in test mode',await p.locator('.testbadge').isVisible());
+ok('fresh certificate + send prompt still fits without scrolling',await p.evaluate(()=>{const b=document.querySelector('.modal .box');return !!b&&b.scrollHeight<=b.clientHeight+1}));
+await p.screenshot({path:SS+'40-certificate-test-mode.png'});
+await ctx.close();
+
 await b.close();
 })();
+

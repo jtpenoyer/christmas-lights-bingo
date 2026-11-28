@@ -12,7 +12,7 @@
 <title>Christmas Lights Bingo</title>
 <style>/*CSS*/</style>
 </head>
-<body data-theme="sweater">
+<body data-theme="sweater" data-bingo="a">
 <div id="app">
  <section id="gen" class="screen">
   <div class="bgpat"></div><div class="snow"></div>
@@ -22,7 +22,8 @@
    <div class="gsub">Card Generator · one card per car · share by text, email, or QR</div>
    <div class="panel">
     <h3>1. The Event</h3>
-    <label for="gEvent">Event name</label><input id="gEvent" type="text" maxlength="60">
+    <label for="gEvent">Year and family name</label><input id="gEvent" type="text" maxlength="60" placeholder="2026 Penoyer Family">
+    <div class="hint">Shown in small type above BINGO on each card as “🎄 {name} Christmas Lights 🎄”.</div>
     <label for="gTeams">Teams / vehicles (one per line, one card each)</label><textarea id="gTeams" style="min-height:110px"></textarea>
     <div class="grid2">
      <div><label for="gGoal">Bingo goal</label><select id="gGoal"></select></div>
@@ -63,7 +64,7 @@
   <div id="tamperBanner" class="tamperbanner hidden"></div>
   <div class="cardmain">
    <div class="side">
-    <div class="hdr"><div class="ev" id="cEv"></div><div class="team" id="cTeam"></div><div class="goalpill" id="cGoal"></div><div class="status" id="cStatus"></div></div>
+    <div class="hdr"><div class="team" id="cTeam"></div><div class="goalpill" id="cGoal"></div></div>
     <div id="lockBanner" class="lockbanner hidden"></div>
     <div class="footer" id="cFooter">
      <button class="btn gold pulse hidden" id="btnLock">🔒 LOCK IN!</button>
@@ -72,7 +73,7 @@
      <button class="btn" id="btnHelp">❓ Help</button>
     </div>
    </div>
-   <div class="boardwrap" id="boardwrap"><div class="board" id="board"><div class="letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div><div class="grid" id="grid"></div></div></div>
+   <div class="boardwrap" id="boardwrap"><div class="board" id="board"><div class="cardbanner" id="cBanner"></div><div class="letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div><div class="grid" id="grid"></div></div></div>
   </div>
  </section>
 </div>

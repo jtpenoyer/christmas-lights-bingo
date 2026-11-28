@@ -68,6 +68,10 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .status{font-size:clamp(11px,3vw,15px);font-weight:700;margin-top:2px;color:var(--ink);opacity:.95;text-shadow:1px 1px 0 var(--bg2)}
 .boardwrap{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;padding:4px 0}
 .board{display:flex;flex-direction:column;background:var(--bg2);padding:1.4%;border-radius:14px;box-shadow:0 0 0 4px var(--accent2),0 0 0 8px var(--accent),0 8px 30px rgba(0,0,0,.45)}
+.cardbanner{flex:0 0 auto;text-align:center;font-weight:800;font-size:11px;line-height:1.15;padding:2px 4px 1px;color:var(--accent2);text-shadow:1px 1px 0 var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.2px}
+[data-theme=sweater] .cardbanner{color:#fff8e7;text-shadow:1px 1px 0 #1a6b3c}
+[data-theme=wonderland] .cardbanner{color:#0d3b66;text-shadow:0 0 4px #fff}
+[data-theme=candy] .cardbanner{color:#fff;text-shadow:1px 1px 0 #e0115f}
 .letters{display:grid;grid-template-columns:repeat(5,1fr);flex:0 0 auto}
 .letters span{display:flex;align-items:center;justify-content:center;font-family:var(--hdrfont,inherit);font-weight:900;color:var(--accent2);text-shadow:2px 2px 0 var(--accent),0 0 10px rgba(255,255,255,.4)}
 .grid{flex:1 1 0;min-height:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(0,1fr));gap:1.2%}
@@ -152,7 +156,11 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .qrbox svg{display:block;width:100%;height:auto}
 [data-theme=sweater] .ev,[data-theme=sweater] .gtitle{color:#8b121a;text-shadow:0 1px 0 #fff,2px 2px 0 #fff,0 0 10px #fff,0 0 18px rgba(255,248,231,.95)}
 [data-theme=sweater] .team,[data-theme=sweater] .status,[data-theme=sweater] .gsub{text-shadow:0 1px 0 #fff,0 0 6px #fff,1px 1px 0 #fff}
-[data-theme=sweater] .letters span{color:#c41e30;text-shadow:2px 2px 0 #1a6b3c,0 0 8px #fff}
+/* Sweater BINGO letters: A (default, data-bingo=a) cream text + green shadow.
+   B (data-bingo=b) green text + cream shadow. Swap the body data-bingo attribute to try the other. */
+[data-theme=sweater]{--bingoink:#fff8e7;--bingoshade:#1a6b3c}
+[data-theme=sweater][data-bingo=b]{--bingoink:#1a6b3c;--bingoshade:#fff8e7}
+[data-theme=sweater] .letters span{color:var(--bingoink);text-shadow:2px 2px 0 var(--bingoshade),-1px -1px 0 var(--bingoshade),0 0 8px rgba(255,248,231,.45)}
 [data-theme=wonderland] .ev,[data-theme=wonderland] .gtitle{color:#1f6fc0;text-shadow:2px 2px 0 #fff,0 0 10px #fff}
 [data-theme=wonderland] .team,[data-theme=wonderland] .status,[data-theme=wonderland] .gsub{text-shadow:0 0 4px #fff}
 [data-theme=candy] .ev,[data-theme=candy] .gtitle{color:#e0115f;text-shadow:2px 2px 0 #fff,0 0 8px #fff}
@@ -178,12 +186,23 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 #card.short .boardwrap{padding:0}
 #card.short .board{padding:.8%;box-shadow:0 0 0 2px var(--accent2),0 0 0 4px var(--accent)}
 #card.short .grid{gap:.8%}
-.modal .box.fresh{padding:12px}
-.box.fresh .cert{padding:12px 10px}
+.modal .box.fresh{padding:8px 8px 10px}
 .box.fresh .cert .mini,.box.fresh .cert .seal{display:none}
-.box.fresh .cert .tm{font-size:clamp(20px,6vw,30px)}
-.box.fresh .row{margin-top:8px}
-.box.fresh .northpole{padding:10px;margin-bottom:10px}
+.cert .claim{margin:8px 8px 0;font-weight:700;line-height:1.35}
+.cert .festoon{font-size:22px;margin-top:6px}
+.box.fresh{padding:8px 8px 10px}
+.box.fresh .northpole{padding:8px 10px;margin-bottom:8px;font-size:13px;line-height:1.3}
+.box.fresh .northpole .npt{font-size:clamp(18px,5.2vw,24px)}
+.box.fresh .northpole .btn{margin-top:6px;font-size:16px;padding:8px 10px}
+.box.fresh .testbadge{padding:6px;margin-bottom:6px}
+.box.fresh .cert{padding:8px 8px 6px}
+.box.fresh .cert .ttl{font-size:clamp(22px,6.2vw,32px)}
+.box.fresh .cert .tm{font-size:clamp(18px,5.4vw,28px)}
+.box.fresh .cert .big{font-size:clamp(15px,4.2vw,20px)}
+.box.fresh .cert .sm{font-size:12px}
+.box.fresh .cert .claim{margin:4px 6px 0;font-size:12px;line-height:1.25}
+.box.fresh .cert .festoon{display:none}
+.box.fresh .row{margin-top:6px}
 /* trivia gate */
 .modal .box.quizbox{padding:12px 12px 14px;max-width:min(520px,96vw)}
 .quiz .qhat{font-family:var(--hdrfont,inherit);font-weight:900;color:var(--accent);font-size:clamp(16px,4.5vw,22px);text-shadow:1px 1px 0 var(--accent2)}
@@ -220,9 +239,13 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .testbanner{position:absolute;top:0;left:0;right:0;z-index:6;background:#ffd400;color:#3b220f;font-weight:900;text-align:center;padding:3px 8px;font-size:12px;line-height:1.2;border-bottom:3px dashed #c8102e;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .testbadge{background:#ffd400;color:#3b220f;font-weight:900;border-radius:10px;padding:8px;margin-bottom:10px;border:3px dashed #c8102e}
 .btn.testopen{background:#ffd400;color:#3b220f;border:2px solid #c8102e}
+
+.imgpreview{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:10px}
+.imgpreview img{max-width:min(92vw,520px);max-height:70vh;border-radius:12px;box-shadow:0 8px 30px #000;background:#fff}
+.imgpreview p{color:#fff;font-weight:800;text-align:center;margin:0}
 </style>
 </head>
-<body data-theme="sweater">
+<body data-theme="sweater" data-bingo="a">
 <div id="app">
  <section id="gen" class="screen">
   <div class="bgpat"></div><div class="snow"></div>
@@ -232,7 +255,8 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
    <div class="gsub">Card Generator · one card per car · share by text, email, or QR</div>
    <div class="panel">
     <h3>1. The Event</h3>
-    <label for="gEvent">Event name</label><input id="gEvent" type="text" maxlength="60">
+    <label for="gEvent">Year and family name</label><input id="gEvent" type="text" maxlength="60" placeholder="2026 Penoyer Family">
+    <div class="hint">Shown in small type above BINGO on each card as “🎄 {name} Christmas Lights 🎄”.</div>
     <label for="gTeams">Teams / vehicles (one per line, one card each)</label><textarea id="gTeams" style="min-height:110px"></textarea>
     <div class="grid2">
      <div><label for="gGoal">Bingo goal</label><select id="gGoal"></select></div>
@@ -273,7 +297,7 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
   <div id="tamperBanner" class="tamperbanner hidden"></div>
   <div class="cardmain">
    <div class="side">
-    <div class="hdr"><div class="ev" id="cEv"></div><div class="team" id="cTeam"></div><div class="goalpill" id="cGoal"></div><div class="status" id="cStatus"></div></div>
+    <div class="hdr"><div class="team" id="cTeam"></div><div class="goalpill" id="cGoal"></div></div>
     <div id="lockBanner" class="lockbanner hidden"></div>
     <div class="footer" id="cFooter">
      <button class="btn gold pulse hidden" id="btnLock">🔒 LOCK IN!</button>
@@ -282,7 +306,7 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
      <button class="btn" id="btnHelp">❓ Help</button>
     </div>
    </div>
-   <div class="boardwrap" id="boardwrap"><div class="board" id="board"><div class="letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div><div class="grid" id="grid"></div></div></div>
+   <div class="boardwrap" id="boardwrap"><div class="board" id="board"><div class="cardbanner" id="cBanner"></div><div class="letters"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div><div class="grid" id="grid"></div></div></div>
   </div>
  </section>
 </div>
@@ -401,7 +425,7 @@ function encodeCard(c){var o={v:1,id:c.id,e:c.event,t:c.team,g:c.goal,th:c.theme
  return b64e(JSON.stringify(o))}
 function decodeCard(s){var o=JSON.parse(b64d(s));var items=o.d!=null?o.d.split('.').map(function(x){return DEFAULT_ITEMS[parseInt(x,36)]}):(o.i||[]).map(function(x){return typeof x==='number'?DEFAULT_ITEMS[x]:x});
  if(!o.id||!items||items.length<24||items.some(function(x){return typeof x!=='string'}))throw new Error('bad card');
- return {id:o.id,event:o.e||'Christmas Lights Bingo',team:o.t||'Team',goal:GOALS[o.g]?o.g:'line',theme:THEMES[o.th]?o.th:'sweater',free:!!o.f,items:items,ct:o.ct||0,oh:o.oh||'',q:(o.q>=0?o.q|0:-1),raw:s}}
+ return {id:o.id,event:o.e||'2026 Penoyer Family Christmas Lights',team:o.t||'Team',goal:GOALS[o.g]?o.g:'line',theme:THEMES[o.th]?o.th:'sweater',free:!!o.f,items:items,ct:o.ct||0,oh:o.oh||'',q:(o.q>=0?o.q|0:-1),raw:s}}
 function cardFrag(c){var p=c.raw||encodeCard(c);return 'c='+p+'&s='+sig('c|'+p)}
 function marksToStr(m){var n=0;for(var i=0;i<25;i++)if(m[i])n+=Math.pow(2,i);return n.toString(36)}
 function strToMarks(s){var n=parseInt(s,36)||0,m=[];for(var i=0;i<25;i++){m.push(Math.floor(n/Math.pow(2,i))%2==1)}return m}
@@ -480,10 +504,10 @@ function openCard(c,verify,problems){C=c;verifyMode=!!verify;tamper=problems||[]
  show('card');setTheme(S.theme||C.theme);document.body.classList.toggle('test-mode',qTestMode());
  var tb=$('#testBanner');if(tb){tb.classList.toggle('hidden',!qTestMode());if(qTestMode())tb.textContent='🧪 TEST MODE — dummy question; marks stay on this test card';}
  var g=GOALS[C.goal];
- $('#cEv').textContent='🎄 '+C.event+' 🎄';$('#cTeam').textContent=C.team;$('#cGoal').textContent='🎯 Goal: '+g.name;
+ var bn=$('#cBanner');if(bn)bn.textContent=cardBanner(C);$('#cTeam').textContent=C.team;$('#cGoal').textContent='🎯 Goal: '+g.name;
  $('#verifyBanner').classList.toggle('hidden',!verifyMode);
  if(verifyMode)$('#verifyBanner').textContent='🔍 Verification view (read-only) of '+C.team+"'s card"+(S.locked?' — locked '+S.locked.local:'');
- $('#tamperBanner').classList.toggle('hidden',!tamper.length);$('#tamperBanner').textContent='';if(tamper.length)$('#tamperBanner').textContent='⚠️ MODIFIED CARD: '+tamper.join(' ')+' Not valid for winning. Ask the organizer for the original link.';
+ $('#tamperBanner').classList.toggle('hidden',!tamper.length);$('#tamperBanner').textContent='';if(tamper.length)$('#tamperBanner').textContent='⚠️ MODIFIED CARD: '+tamper.join(' ')+' Not valid as an official result. Ask the organizer for the original link.';
  var gh='',its=cellItems();
  its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
  $('#grid').innerHTML=gh;
@@ -494,9 +518,7 @@ function openCard(c,verify,problems){C=c;verifyMode=!!verify;tamper=problems||[]
 function goalResult(){return GOALS[C.goal].test(S.marks)}
 function render(){var win=goalResult(),ws={};(win||[]).forEach(function(i){ws[i]=1});
  document.querySelectorAll('#grid .cell').forEach(function(el){var i=+el.dataset.i;el.classList.toggle('marked',!!S.marks[i]);el.classList.toggle('win',!!ws[i]&&!!S.marks[i])});
- var n=S.marks.filter(Boolean).length;
  $('#card').classList.toggle('card-locked',!!S.locked);
- $('#cStatus').textContent=S.locked?'':(win?'🎉 GOAL COMPLETE! Lock it in!':'✅ '+n+' of 25 spotted · '+GOALS[C.goal].desc);
  $('#lockBanner').classList.toggle('hidden',!S.locked);if(S.locked)$('#lockBanner').textContent='🔒 Locked in '+S.locked.local;
  $('#btnLock').classList.toggle('hidden',!(win&&!S.locked)||verifyMode);
  $('#btnCert').classList.toggle('hidden',!S.locked);
@@ -546,21 +568,86 @@ function rebuildGrid(){var gh='',its=cellItems();
  its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
  $('#grid').innerHTML=gh}
 function lockIn(){if(S.locked||!goalResult())return;var d=new Date();S.locked={ms:d.getTime(),iso:d.toISOString(),local:fmtLocal(d),tz:(Intl.DateTimeFormat().resolvedOptions().timeZone||'')};save();render();confetti();setTimeout(function(){showCert(true)},900)}
-function certText(){var n=S.marks.filter(Boolean).length;return (qTestMode()?'🧪 TEST MODE — not an official finish.\n\n':'')+'🎄🏆 CHRISTMAS LIGHTS BINGO! 🏆🎄\n'+C.team+' locked in their card!\n\nEvent: '+C.event+'\nGoal: '+GOALS[C.goal].name+'\nLocked in: '+S.locked.local+'\n(ISO: '+S.locked.iso+')\nCard ID: '+C.id+'\nSquares marked: '+n+'/25'+(tamper.length?'\n⚠️ WARNING: this card link was modified':'')+'\n\nHo Ho Ho! 🎅'}
+
+var CHEERS={
+ sweater:[
+  "The stitches are screaming and {team} just yelled BINGO for {goal} at {time}!",
+  "Somebody's sweater just got a whole lot uglier — in the best way. {team} locked in {goal} at {time}!",
+  "Fair Isle? Fair enough. {team} knitted together a {goal} bingo at {time}!",
+  "Warm wool, wild pattern, wilder claim: {team} hit {goal} at {time}!",
+  "Do not adjust your tinsel — {team} really did bingo {goal} at {time}!"
+ ],
+ rudolph:[
+  "Abominables can bounce, and {team} can Bingo! They locked in {goal} at {time}!",
+  "The nose is glowing, the card is locked, and {team} just claimed {goal} at {time}!",
+  "Foggy night, bright nose, brighter moment: {team} hit {goal} at {time}!",
+  "{team} didn't need a map — that shiny schnoz led them straight to {goal} at {time}!",
+  "Dash away, dash away, dash away all — {team} dashed to {goal} at {time}!"
+ ],
+ vacation:[
+  "The house is so bright, passing planes are asking for a runway. {team} lit up {goal} at {time}!",
+  "{team} didn't get a major award — they got {goal} at {time}!",
+  "More lights than a runway, more joy than a toaster. {team} claimed {goal} at {time}!",
+  "If this card were a house, the fuse would already be toast. {team} hit {goal} at {time}!",
+  "Hallelujah, the lights work AND {team} got {goal} at {time}!"
+ ],
+ wonderland:[
+  "The snow is falling, the squares are filling, and {team} drifted into {goal} at {time}!",
+  "Bundle up: {team} just made a blizzard of a {goal} bingo at {time}!",
+  "Ice-cold night, warm little claim: {team} iced {goal} at {time}!",
+  "No two snowflakes are alike, but this {goal} bingo by {team} at {time} is one of a kind!",
+  "A flurry of taps, a flurry of luck — {team} snowed under {goal} at {time}!"
+ ],
+ candy:[
+  "Minty, stripey, and slightly sticky with joy: {team} swirled into {goal} at {time}!",
+  "{team} took a walk down Candy Cane Lane and skipped right into {goal} at {time}!",
+  "Sweet enough to cause a sugar rush: {team} unwrapped {goal} at {time}!",
+  "Lick it, twirl it, lock it in — {team} claimed {goal} at {time}!",
+  "Peppermint twist, bingo bliss: {team} hit {goal} at {time}!"
+ ],
+ meanone:[
+  "A little green, a little grouchy, and a lot of bingo: {team} locked in {goal} at {time}!",
+  "Don't let the green fuzz fool you — {team} just nailed {goal} at {time}!",
+  "Someone woke up on the merry side of mischief — {team} claimed {goal} at {time}!",
+  "The mountain is loud tonight because {team} hollered {goal} at {time}!",
+  "Mean on the outside, festive on the card: {team} hit {goal} at {time}!"
+ ]
+};
+function familyEvent(raw){var s=String(raw||'').trim()||'2026 Penoyer Family';s=s.replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family';return s+' Christmas Lights'}
+function familyInput(event){return String(event||'').trim().replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family'}
+function cardBanner(c){var s=String((c&&c.event)||'2026 Penoyer Family Christmas Lights').trim();if(!/christmas lights/i.test(s))s+=' Christmas Lights';return '🎄 '+s+' 🎄'}
+function cheerFill(tmpl,c,locked){return tmpl.replace(/\{team\}/g,(c&&c.team)||'This team').replace(/\{goal\}/g,(GOALS[c&&c.goal]||GOALS.line).name).replace(/\{time\}/g,(locked&&locked.local)||'')}
+function cheerIndex(c,locked){var th=(c&&(S&&S.theme||c.theme))||'sweater',pool=CHEERS[th]||CHEERS.sweater;return hashStr(((c&&c.id)||'')+'|'+(locked&&locked.ms||0)+'|cheer')%pool.length}
+function cheerLine(c,locked){c=c||C;locked=locked||(S&&S.locked);var th=(S&&S.theme)||(c&&c.theme)||'sweater',pool=CHEERS[th]||CHEERS.sweater;return cheerFill(pool[cheerIndex(c,locked)],c,locked)}
+function claimFooter(){return 'Send this certificate to the group chat to claim it.\nThe official result is the lock-in time on this certificate.\nIf two teams tie, the first certificate image posted in the group chat wins.'}
+
+function certText(){var n=S.marks.filter(Boolean).length;return (qTestMode()?'🧪 TEST MODE — not an official finish.\n\n':'')+cheerLine()+'\n\n'+claimFooter()+'\n\nEvent: '+C.event+'\nGoal: '+GOALS[C.goal].name+'\nLocked in: '+S.locked.local+'\n(ISO: '+S.locked.iso+')\nCard ID: '+C.id+'\nSquares marked: '+n+'/25'+(tamper.length?'\n⚠️ WARNING: this card link was modified':'')}
 function verifyUrl(){var w=marksToStr(S.marks)+'.'+S.locked.ms,p=C.raw||encodeCard(C);return baseUrl()+'#'+cardFrag(C)+'&w='+w+'&ws='+sig('w|'+p+'|'+w)}
 function showCert(fresh){if(!S.locked)return;hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});var mini='';for(var i=0;i<25;i++)mini+='<i class="'+(S.marks[i]?'m':'')+'"></i>';
- var np=(fresh&&!verifyMode)?'<div class="northpole"><div class="npt">📣 Text the North Pole!</div><div>Send this to the group text <b>right now</b>. The time your message arrives is backup proof of your finish.</div><button class="btn big pulse" data-act="text" id="btnNorthPole">💬 Text the North Pole!</button></div>':'';
- var tw=tamper.length?'<div class="tamperwarn">⚠️ MODIFIED CARD: not valid for winning</div>':'';
+ var np=(fresh&&!verifyMode)?'<div class="northpole"><div class="npt">📲 Send it to the group chat</div><div>To claim this bingo, send the certificate now. Official result = the lock-in time. A tie goes to the first certificate image posted in the group chat.</div><button class="btn big pulse" data-act="send" id="btnNorthPole">📲 Send certificate to group chat</button></div>':'';
+ var tw=tamper.length?'<div class="tamperwarn">⚠️ MODIFIED CARD: not valid as an official result</div>':'';
  var testb=qTestMode()?'<div class="testbadge">🧪 TEST MODE — not an official finish</div>':'';
- var m=modal(np+tw+testb+'<div class="cert"><div class="seal">🏆</div><div class="ttl">Official Bingo Champions</div><div class="sm" style="margin-top:6px">This certifies that</div><div class="tm">'+esc(C.team)+'</div><div class="sm">completed</div><div class="big">🎯 '+esc(GOALS[C.goal].name)+'</div><div class="sm">at</div><div class="big">'+esc(S.locked.local)+'</div><div class="sm">'+esc(S.locked.iso)+'</div><div class="mini">'+mini+'</div><div class="sm">'+esc(C.event)+' · Card ID <b>'+esc(C.id)+'</b></div><div style="font-size:22px;margin-top:6px">🎅🦌🎄⭐🎁⛄</div></div>'+
- '<div class="row">'+(verifyMode?'':'<button class="btn big" data-act="text">💬 Text to group</button><button class="btn big" data-act="img">🖼️ Share image</button><button class="btn" data-act="dl">⬇️ Save image</button><button class="btn" data-act="copy">📋 Copy</button>')+'<button class="btn" data-act="close">Close</button></div>',
- function(a,m){if(a==='close')m.remove();else if(a==='text')shareText();else if(a==='copy')copyText(certText()+'\n\nView card: '+verifyUrl()).then(function(ok){toast(ok?'📋 Copied!':'Copy failed')});else if(a==='img')shareImage(false);else if(a==='dl')shareImage(true)});
-if(np)m.querySelector('.box').classList.add('fresh');
+ var m=modal(np+tw+testb+'<div class="cert"><div class="seal">🎄</div><div class="ttl">Bingo Claimed!</div><div class="big" style="margin-top:4px">Pending North Pole review</div><div class="sm" style="margin-top:6px">This certifies that</div><div class="tm">'+esc(C.team)+'</div><div class="sm">completed</div><div class="big">🎯 '+esc(GOALS[C.goal].name)+'</div><div class="sm">and locked in at</div><div class="big">'+esc(S.locked.local)+'</div><div class="sm">'+esc(S.locked.iso)+'</div><p class="sm claim">Send this certificate to the group chat to claim it. The official result is the lock-in time above. If two teams tie, the first certificate image posted in the group chat wins.</p><div class="mini">'+mini+'</div><div class="sm">'+esc(C.event)+' · Card ID <b>'+esc(C.id)+'</b></div><div class="festoon">🎅🦌🎄⭐🎁⛄</div></div>'+
+ '<div class="row">'+(verifyMode?'':'<button class="btn big" data-act="copyimg" id="btnCopyImg">📋 Copy Image</button>')+'<button class="btn" data-act="close">Close</button></div>',
+ function(a,m){if(a==='close')m.remove();else if(a==='send')sendCertToGroup();else if(a==='copyimg')copyCertImage()});
+ if(np)m.querySelector('.box').classList.add('fresh');
  m.dataset.soft=1}
 function isIOS(){var u=navigator.userAgent||'';return /iPad|iPhone|iPod/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
 function smsHref(body){return (isIOS()?'sms:?&body=':'sms:?body=')+encodeURIComponent(body)}
 function openUrl(u){window.__lastOpenedUrl=u;location.href=u}
-function shareText(){var txt=certText(),url=verifyUrl();if(navigator.share){navigator.share({title:'Christmas Lights Bingo Winner',text:txt+'\n\nView card: '+url}).catch(function(){})}else{openUrl(smsHref(txt+'\n\nView card: '+url))}}
+function certFileName(){return 'bingo-claim-'+C.id+'.png'}
+function certTextAndUrl(){return certText()+'\n\nView card: '+verifyUrl()}
+function sendCertToGroup(){var body=certTextAndUrl();certCanvas().toBlob(async function(blob){var f=new File([blob],certFileName(),{type:'image/png'});
+ if(navigator.share){var data={title:'Bingo claimed — send to the group chat',text:body};try{if(navigator.canShare&&navigator.canShare({files:[f]}))data.files=[f]}catch(e){}
+  try{await navigator.share(data);return}catch(e){if(e&&e.name==='AbortError')return}}
+ openUrl(smsHref(body));toast('Opened a text message with the announcement. Use Copy Image if you also want to paste the certificate.',3200)},'image/png')}
+async function copyCertImage(){certCanvas().toBlob(async function(blob){var copied=false;
+ try{if(navigator.clipboard&&window.ClipboardItem){await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);copied=true}}catch(e){copied=false}
+ if(copied){toast('📋 Certificate image copied');return}
+ var f=new File([blob],certFileName(),{type:'image/png'});
+ if(navigator.canShare){try{if(navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Bingo certificate'});toast('Opened the share sheet — save or send the image from there.',2800);return}}catch(e){if(e&&e.name==='AbortError')return}}
+ showImagePreview(blob);toast('Long-press the image to save it.',2800)},'image/png')}
+function showImagePreview(blob){document.querySelectorAll('.imgpreview').forEach(function(x){x.remove()});var u=URL.createObjectURL(blob),d=document.createElement('div');d.className='imgpreview';d.innerHTML='<img alt="Bingo certificate"><p>Long-press the image to save it.</p><button type="button" class="btn big" data-act="close">Close</button>';d.querySelector('img').src=u;d.addEventListener('click',function(e){if(e.target===d||e.target.getAttribute('data-act')==='close'){d.remove();URL.revokeObjectURL(u)}});document.body.appendChild(d)}
 function certCanvas(){var t=(THEMES[S.theme||C.theme]||THEMES.sweater).cert,W=1080,H=1440,cv=document.createElement('canvas');cv.width=W;cv.height=H;var x=cv.getContext('2d');
  x.fillStyle=t.bg;x.fillRect(0,0,W,H);
  var bul=(THEMES[S.theme||C.theme]||THEMES.sweater).bulbs;var k=0;
@@ -569,16 +656,18 @@ function certCanvas(){var t=(THEMES[S.theme||C.theme]||THEMES.sweater).cert,W=10
  function rr(X,Y,w,h,r){x.beginPath();x.moveTo(X+r,Y);x.arcTo(X+w,Y,X+w,Y+h,r);x.arcTo(X+w,Y+h,X,Y+h,r);x.arcTo(X,Y+h,X,Y,r);x.arcTo(X,Y,X+w,Y,r);x.closePath()}
  rr(70,70,W-140,H-140,40);x.fillStyle=t.paper;x.fill();x.lineWidth=14;x.strokeStyle=t.acc;x.stroke();rr(92,92,W-184,H-184,30);x.lineWidth=6;x.strokeStyle=t.acc2;x.stroke();
  x.textAlign='center';x.textBaseline='middle';var F='"Trebuchet MS","Segoe UI",system-ui,sans-serif';
- function txt(s,y,size,col,bold,maxW){x.font=(bold?'900 ':'600 ')+size+'px '+F;var sz=size;while(x.measureText(s).width>(maxW||W-240)&&sz>18){sz-=2;x.font=(bold?'900 ':'600 ')+sz+'px '+F}x.fillStyle=col;x.fillText(s,W/2,y)}
- if(qTestMode()){txt('🧪 TEST MODE — not an official finish',150,32,'#c8102e',true)}txt('🏆',200,120,t.ink,true);txt('OFFICIAL BINGO CHAMPIONS',320,64,t.acc,true);txt('This certifies that',400,36,t.ink,false);txt(C.team,480,84,t.ink,true);
- txt('completed',560,36,t.ink,false);txt('🎯 '+GOALS[C.goal].name,620,58,t.acc,true);txt('locked in at',690,36,t.ink,false);txt(S.locked.local,750,46,t.ink,true);txt(S.locked.iso,805,30,t.ink,false);
- var cs=64,gx=W/2-cs*2.5-8,gy=835;for(var i=0;i<25;i++){var r=Math.floor(i/5),c=i%5;rr(gx+c*(cs+4),gy+r*(cs+4),cs,cs,10);x.fillStyle=S.marks[i]?t.acc:'#ffffff';x.fill();x.lineWidth=3;x.strokeStyle=t.acc2;x.stroke();if(S.marks[i]){x.font='34px '+F;x.fillStyle='#fff';x.fillText('★',gx+c*(cs+4)+cs/2,gy+r*(cs+4)+cs/2+2)}}
- txt('🎅 🦌 🎄 ⭐ 🎁 ⛄',1222,44,t.ink,false);txt(C.event,1280,38,t.ink,true);txt('Card ID: '+C.id+'   ·   '+S.marks.filter(Boolean).length+'/25 squares',1325,30,t.ink,false);
+ function txt(s,y,size,col,bold,maxW){x.font=(bold?'900 ':'600 ')+size+'px '+F;var sz=size;while(x.measureText(s).width>(maxW||W-240)&&sz>16){sz-=2;x.font=(bold?'900 ':'600 ')+sz+'px '+F}x.fillStyle=col;x.fillText(s,W/2,y);return sz}
+ function wrapTxt(s,y,size,col,bold,maxW,lh){x.font=(bold?'900 ':'600 ')+size+'px '+F;x.fillStyle=col;var words=s.split(' '),line='',yy=y;for(var i=0;i<words.length;i++){var test=line?line+' '+words[i]:words[i];if(x.measureText(test).width>(maxW||W-260)&&line){x.fillText(line,W/2,yy);yy+=lh;line=words[i]}else line=test}if(line){x.fillText(line,W/2,yy);yy+=lh}return yy}
+ if(qTestMode())txt('🧪 TEST MODE — not an official finish',136,28,'#c8102e',true);
+ txt('🎄',188,90,t.ink,true);txt('BINGO CLAIMED!',292,58,t.acc,true);txt('Pending North Pole review',348,32,t.acc,true);
+ txt('This certifies that',400,30,t.ink,false);txt(C.team,462,78,t.ink,true);
+ txt('completed',524,30,t.ink,false);txt('🎯 '+GOALS[C.goal].name,576,50,t.acc,true);
+ txt('and locked in at',626,30,t.ink,false);txt(S.locked.local,676,40,t.ink,true);txt(S.locked.iso,716,26,t.ink,false);
+ var after=wrapTxt('Send this certificate to the group chat to claim it. The official result is the lock-in time above. If two teams tie, the first certificate image posted in the group chat wins.',760,26,t.ink,true,W-280,32);
+ var cs=60,gx=W/2-cs*2.5-8,gy=Math.min(after+18,880);
+ for(var i=0;i<25;i++){var r=Math.floor(i/5),c=i%5;rr(gx+c*(cs+4),gy+r*(cs+4),cs,cs,10);x.fillStyle=S.marks[i]?t.acc:'#ffffff';x.fill();x.lineWidth=3;x.strokeStyle=t.acc2;x.stroke();if(S.marks[i]){x.font='32px '+F;x.fillStyle='#fff';x.fillText('★',gx+c*(cs+4)+cs/2,gy+r*(cs+4)+cs/2+2)}}
+ var foot=gy+5*(cs+4)+28;txt('🎅 🦌 🎄 ⭐ 🎁 ⛄',foot,40,t.ink,false);txt(C.event,foot+44,32,t.ink,true);txt('Card ID: '+C.id+'   ·   '+S.marks.filter(Boolean).length+'/25 squares',foot+82,26,t.ink,false);
  return cv}
-function shareImage(download){var cv=certCanvas();cv.toBlob(async function(blob){var fn='bingo-winner-'+C.id+'.png';
- if(!download&&navigator.canShare){var f=new File([blob],fn,{type:'image/png'});if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],text:certText(),title:'Christmas Lights Bingo Winner'});return}catch(e){if(e&&e.name==='AbortError')return}}}
- var u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);
- toast(download?'⬇️ Image saved':'Sharing images is not supported here, so the image was downloaded instead.',2800)},'image/png')}
 function showHelp(){var t=THEMES[S.theme||C.theme];modal('<div style="font-size:40px">🚗🎄✨</div><h2>How to Play</h2><div style="text-align:left;font-weight:600;font-size:16px;line-height:1.45"><p>👆 <b>Tap</b> a square when your car spots it.</p><p>👆👆 <b>Double-tap</b> a marked square to un-mark a mistake.</p><p>🎯 Goal: <b>'+esc(GOALS[C.goal].name)+'</b> ('+esc(GOALS[C.goal].desc)+').</p><p>🔒 When you hit the goal, <b>lock in</b> and answer a short Christmas trivia question (15 seconds — no looking it up!). Get it right and your finish time is recorded to the second. A wrong answer or a timeout swaps your most recent square for a new item, and the next lock-in gets a new question.</p><p>💾 Your marks save automatically, so it is OK if the app closes. Just reopen the same link.</p></div><div class="row"><button class="btn big" data-act="ok">Let’s go! 🎅</button></div>',function(a,m){m.remove()}).dataset.soft=1}
 function showMenu(){var th='';THEME_KEYS.forEach(function(k){var cc=THEMES[k].cert;th+='<button data-act="th:'+k+'" class="'+((S.theme||C.theme)===k?'sel':'')+'" style="background:'+cc.bg+';color:'+(k==='wonderland'?'#0d3b66':'#fff')+'">'+THEMES[k].name+'</button>'});
  modal('<h2>🎨 Pick a Theme</h2><div class="themes">'+th+'</div><div class="row"><button class="btn" data-act="help">❓ How to play</button>'+(S.locked?(C.oh?'<button class="btn" data-act="orgreset">🔑 Organizer reset</button>':''):'<button class="btn" data-act="reset">🧹 Reset card</button>')+'<button class="btn big" data-act="close">Done</button></div><p class="hint" style="margin-top:10px">Card ID '+esc(C.id)+' · '+esc(C.team)+(S.locked?'<br>🔒 Locked cards can only be reset by the organizer'+(C.oh?' with the organizer code.':' (no organizer code was set for this card).'):'')+'</p>',
@@ -594,7 +683,9 @@ function layoutCard(){if(!C)return;var card=$('#card'),land=innerWidth>innerHeig
  // board may stretch a bit (cells become rectangles) to use the screen better
  var bw,bh;if(land){bh=h;bw=Math.floor(Math.min(w,h*1.95))}else{bw=Math.floor(Math.min(w,h*1.25));bh=Math.floor(Math.min(h,bw*1.6));if(bh<bw*0.95)bw=Math.floor(bh/0.95)}
  var b=$('#board');b.style.width=bw+'px';b.style.height=bh+'px';
- var lh=land&&innerHeight<460?Math.max(14,bh*.075):Math.max(22,Math.min(bh*.1,bw*.12));card.classList.toggle('short',land&&innerHeight<460);$('#board .letters').style.height=lh+'px';
+ var short=land&&innerHeight<460,lh=short?Math.max(14,bh*.07):Math.max(20,Math.min(bh*.09,bw*.11));card.classList.toggle('short',short);
+ var ban=$('#cBanner');if(ban){var banFs=short?11:Math.max(11,Math.min(15,Math.round(bw*.042)));ban.style.fontSize=banFs+'px'}
+ $('#board .letters').style.height=lh+'px';
  document.querySelectorAll('#board .letters span').forEach(function(s){s.style.fontSize=Math.floor(lh*.8)+'px'});
  var cells=document.querySelectorAll('#grid .cell');if(!cells.length)return;var cs=Math.min(cells[0].clientWidth,cells[0].clientHeight),csMax=Math.max(cells[0].clientWidth,cells[0].clientHeight);$('#grid').style.setProperty('--cs',cs+'px');
  cells.forEach(function(el){fitText(el,cs,csMax)})}
@@ -611,14 +702,14 @@ function fitText(el,cs,csMax){var t=el.firstChild,em=t.querySelector('.em'),lbl=
  if(t.scrollWidth>t.clientWidth+1)t.style.overflowWrap='anywhere'}
 // =============== GENERATOR ===============
 var G,DEFAULT_BASE='https://jtpenoyer.github.io/christmas-lights-bingo/';
-function genDefaults(){return {event:'Christmas Lights Bingo '+new Date().getFullYear(),teams:'The Penoyers\nTeam Sleigh Bells\nTeam Jingle Jammers',goal:'line',theme:'sweater',free:true,items:DEFAULT_ITEMS.join('\n'),base:'',code:'',cards:[]}}
+function genDefaults(){return {event:'2026 Penoyer Family Christmas Lights',teams:'The Penoyers\nTeam Sleigh Bells\nTeam Jingle Jammers',goal:'line',theme:'sweater',free:true,items:DEFAULT_ITEMS.join('\n'),base:'',code:'',cards:[]}}
 function openGen(){show('gen');G=Object.assign(genDefaults(),lsGet('xlb:gen',{}));setTheme(G.theme==='random'?'vacation':G.theme);
  var gs='',ts='<option value="random">🎲 Different theme per card</option>';Object.keys(GOALS).forEach(function(k){gs+='<option value="'+k+'">'+GOALS[k].name+' — '+GOALS[k].desc+'</option>'});THEME_KEYS.forEach(function(k){ts+='<option value="'+k+'">'+THEMES[k].name+'</option>'});
  $('#gGoal').innerHTML=gs;$('#gTheme').innerHTML=ts;
- $('#gEvent').value=G.event;$('#gTeams').value=G.teams;$('#gGoal').value=G.goal;$('#gTheme').value=G.theme;$('#gFree').checked=G.free;$('#gItems').value=G.items;$('#gBase').value=G.base||DEFAULT_BASE;if(G.code){G.codeKey=orgKey(G.code);delete G.code;lsSet('xlb:gen',G)}$('#gCode').value='';codeUI();
+ if(/^Christmas Lights Bingo( \d{4})?$/.test(G.event||''))G.event=genDefaults().event;$('#gEvent').value=familyInput(G.event);$('#gTeams').value=G.teams;$('#gGoal').value=G.goal;$('#gTheme').value=G.theme;$('#gFree').checked=G.free;$('#gItems').value=G.items;$('#gBase').value=G.base||DEFAULT_BASE;if(G.code){G.codeKey=orgKey(G.code);delete G.code;lsSet('xlb:gen',G)}$('#gCode').value='';codeUI();
  $('#fileWarn').classList.toggle('hidden',location.protocol!=='file:');
  itemCount();renderCards()}
-function readGen(){G.event=$('#gEvent').value.trim()||'Christmas Lights Bingo';G.teams=$('#gTeams').value;G.goal=$('#gGoal').value;G.theme=$('#gTheme').value;G.free=$('#gFree').checked;G.items=$('#gItems').value;G.base=$('#gBase').value.trim().split('#')[0];var cv=$('#gCode').value.trim();if(cv){G.codeKey=orgKey(cv);$('#gCode').value=''}delete G.code;codeUI();lsSet('xlb:gen',G)}
+function readGen(){G.event=familyEvent($('#gEvent').value);G.teams=$('#gTeams').value;G.goal=$('#gGoal').value;G.theme=$('#gTheme').value;G.free=$('#gFree').checked;G.items=$('#gItems').value;G.base=$('#gBase').value.trim().split('#')[0];var cv=$('#gCode').value.trim();if(cv){G.codeKey=orgKey(cv);$('#gCode').value=''}delete G.code;codeUI();lsSet('xlb:gen',G)}
 function codeUI(){var set=!!(G&&G.codeKey);$('#gCodeState').textContent=set?'✅ Code is set (stored only as a scrambled fingerprint). Type a new code to change it.':'No code set: locked cards can never be reset.';$('#gCode').placeholder=set?'•••• code set ••••':'e.g. rudolph42';$('#gCodeClear').classList.toggle('hidden',!set)}
 function itemList(){var seen={},out=[];$('#gItems').value.split('\n').forEach(function(l){l=l.trim();if(l&&!seen[l.toLowerCase()]){seen[l.toLowerCase()]=1;out.push(l)}});return out}
 var QR_SAFE_VERSION=22;// beyond this a phone-screen QR gets hard to scan
@@ -701,7 +792,7 @@ window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard
   return {n:bank.length,test:qTestMode(),attempt:k,start:C&&C.q,idx:idx,wrapped:k>=n,label:lab}},
  get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qAttempt(){return S&&S.qAttempt},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
- simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)}};
+ simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup};
 })();
 </script>
 </body>

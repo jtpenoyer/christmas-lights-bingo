@@ -18,7 +18,7 @@ Tests: /workspace/bingo-test/e2e.js (Playwright). Results: test-results.txt. Scr
 
 ## v2 (review fixes)
 - Organizer code (generator, optional): only a 10-char HMAC fingerprint goes in each card. Locked cards hide Reset; "Organizer reset" appears only if a code was set and requires it.
-- Right after lock-in the certificate opens with a "Text the North Pole!" button (share sheet / SMS) whose text includes card ID + local and ISO lock time.
+- Right after lock-in the certificate opens with “📲 Send certificate to group chat” (share sheet with the certificate image + a playful theme line, or SMS with the text). The official result is the lock-in timestamp; ties go to the first certificate image posted in the group chat. The bottom of the certificate has only Copy Image and Close.
 - Links are signed: `#c=<payload>&s=<hmac16>`; verification links add `&w=<marks>.<ms>&ws=<hmac16>`. HMAC-SHA256 keyed with a build constant (build.js, override with BINGO_SIGN_KEY; changing it invalidates old links). Mismatch, missing signature, or impossible lock time (before card creation / in the future) shows a red MODIFIED CARD banner and flags the certificate text.
 - Text floor 11px: wider landscape board, compact short-landscape sidebar, emoji-inline/tight modes, soft-hyphen dictionary used only when whole words would get small, shorter default labels.
 - SMS fallback: iOS `sms:?&body=`, others `sms:?body=`.
