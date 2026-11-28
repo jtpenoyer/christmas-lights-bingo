@@ -203,47 +203,48 @@ function lockIn(){if(S.locked||!goalResult())return;var d=new Date();S.locked={m
 var CHEERS={
  sweater:[
   "The stitches are screaming and {team} just yelled BINGO for {goal} at {time}!",
-  "Somebody's sweater just got a whole lot uglier — in the best way. {team} locked in {goal} at {time}!",
+  "Somebody's sweater just got a whole lot uglier, in the best way. {team} locked in {goal} at {time}!",
   "Fair Isle? Fair enough. {team} knitted together a {goal} bingo at {time}!",
-  "Warm wool, wild pattern, wilder claim: {team} hit {goal} at {time}!",
-  "Do not adjust your tinsel — {team} really did bingo {goal} at {time}!"
+  "Itchy wool, blinking reindeer, zero shame: {team} hit {goal} at {time}!",
+  "Hold on to your tinsel, {team} really did bingo {goal} at {time}!"
  ],
  rudolph:[
   "Abominables can bounce, and {team} can Bingo! They locked in {goal} at {time}!",
-  "The nose is glowing, the card is locked, and {team} just claimed {goal} at {time}!",
-  "Foggy night, bright nose, brighter moment: {team} hit {goal} at {time}!",
-  "{team} didn't need a map — that shiny schnoz led them straight to {goal} at {time}!",
-  "Dash away, dash away, dash away all — {team} dashed to {goal} at {time}!"
+  "They used to laugh and call them names. Now {team} is calling BINGO: {goal} at {time}!",
+  "Fog rolled in, nose lit up, card locked down: {team} hit {goal} at {time}!",
+  "{team} didn't need a map. That shiny schnoz led them straight to {goal} at {time}!",
+  "Even the Island of Misfit Toys is cheering: {team} claimed {goal} at {time}!"
  ],
  vacation:[
-  "The house is so bright, passing planes are asking for a runway. {team} lit up {goal} at {time}!",
-  "{team} didn't get a major award — they got {goal} at {time}!",
-  "More lights than a runway, more joy than a toaster. {team} claimed {goal} at {time}!",
-  "If this card were a house, the fuse would already be toast. {team} hit {goal} at {time}!",
-  "Hallelujah, the lights work AND {team} got {goal} at {time}!"
+  "Real nice, Clark. Real nice. {team} just locked in {goal} at {time}!",
+  "Forget the Jelly of the Month Club. {team} got the gift that keeps on giving: {goal} at {time}!",
+  "25,000 imported Italian twinkle lights and {team} still found every square. {goal} at {time}!",
+  "Hallelujah! Holy... bingo! {team} got {goal} at {time}!",
+  "Squirrel in the tree, bingo on the card: {team} hit {goal} at {time}!"
  ],
  wonderland:[
   "The snow is falling, the squares are filling, and {team} drifted into {goal} at {time}!",
   "Bundle up: {team} just made a blizzard of a {goal} bingo at {time}!",
-  "Ice-cold night, warm little claim: {team} iced {goal} at {time}!",
+  "Later on we'll conspire... actually, {team} already conspired their way to {goal} at {time}!",
   "No two snowflakes are alike, but this {goal} bingo by {team} at {time} is one of a kind!",
-  "A flurry of taps, a flurry of luck — {team} snowed under {goal} at {time}!"
+  "Frosty would melt with envy: {team} hit {goal} at {time}!"
  ],
  candy:[
   "Minty, stripey, and slightly sticky with joy: {team} swirled into {goal} at {time}!",
   "{team} took a walk down Candy Cane Lane and skipped right into {goal} at {time}!",
-  "Sweet enough to cause a sugar rush: {team} unwrapped {goal} at {time}!",
-  "Lick it, twirl it, lock it in — {team} claimed {goal} at {time}!",
+  "Sugar rush incoming: {team} unwrapped {goal} at {time}!",
+  "Lick it, twirl it, lock it in: {team} claimed {goal} at {time}!",
   "Peppermint twist, bingo bliss: {team} hit {goal} at {time}!"
  ],
  meanone:[
-  "A little green, a little grouchy, and a lot of bingo: {team} locked in {goal} at {time}!",
-  "Don't let the green fuzz fool you — {team} just nailed {goal} at {time}!",
-  "Someone woke up on the merry side of mischief — {team} claimed {goal} at {time}!",
-  "The mountain is loud tonight because {team} hollered {goal} at {time}!",
+  "They stole Christmas, then ran away with a bingo! {team} locked in {goal} at {time}!",
+  "They may be as charming as an eel, but {team} can bingo! {goal} at {time}!",
+  "Their heart just grew three sizes: {team} claimed {goal} at {time}!",
+  "Roast beast for everyone! {team} hit {goal} at {time}!",
   "Mean on the outside, festive on the card: {team} hit {goal} at {time}!"
  ]
 };
+
 function familyEvent(raw){var s=String(raw||'').trim()||'2026 Penoyer Family';s=s.replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family';return s+' Christmas Lights'}
 function familyInput(event){return String(event||'').trim().replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family'}
 function cardBanner(c){var s=String((c&&c.event)||'2026 Penoyer Family Christmas Lights').trim();if(!/christmas lights/i.test(s))s+=' Christmas Lights';return '🎄 '+s+' 🎄'}

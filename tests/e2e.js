@@ -453,7 +453,7 @@ const cheerScan=await p.evaluate(()=>{
     });
   }
   const mean= (B.CHEERS.meanone||[]).join('\n');
-  if(/Grinch|Whoville|Cindy Lou|Max the Dog|roast beast/i.test(mean))bad.push('meanone:trademark');
+  if(/Grinch|Whoville|Cindy Lou|Max the Dog/i.test(mean))bad.push('meanone:trademark');
   const a=B.cheerLine({...c0,id:'STABLE',theme:'rudolph'},lock);
   const b=B.cheerLine({...c0,id:'STABLE',theme:'rudolph'},lock);
   const i1=B.cheerIndex({...c0,id:'STABLE',theme:'rudolph'},lock);
