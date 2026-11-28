@@ -63,14 +63,29 @@ function baseUrl(){return location.href.split('#')[0]}
 function cardUrl(c,base){return (base||baseUrl())+'#'+cardFrag(c)}
 // ---------- trivia ----------
 var QBANK=(function(){try{var k='xlb-q-2026',raw=atob('__QBANK__'),b=new Uint8Array(raw.length),i;for(i=0;i<raw.length;i++)b[i]=raw.charCodeAt(i)^k.charCodeAt(i%k.length);return JSON.parse(new TextDecoder().decode(b))}catch(e){return []}})();
-var TEST_Q={q:"TEST: What color is Rudolph's nose?",a:'Red',d:['Green','Blue','Gold']};
+var TEST_BANK=[
+ {q:"TEST 1: What color is Rudolph's nose?",a:"Red",d:["Green","Blue","Gold"]},
+ {q:"TEST 2: What does Santa traditionally come down?",a:"The chimney",d:["The mailbox","The garage","The escalator"]},
+ {q:"TEST 3: How many Wise Men are in the phrase “We Three Kings”?",a:"3",d:["2","7","12"]},
+ {q:"TEST 4: What usually goes on top of a Christmas tree?",a:"A star or an angel",d:["A toaster","A traffic cone","A bicycle"]},
+ {q:"TEST 5: What do kids often leave out for Santa?",a:"Cookies and milk",d:["Hot soup","A salad","French fries"]},
+ {q:"TEST 6: What pulls Santa's sleigh in the usual story?",a:"Reindeer",d:["Goldfish","Kangaroos","Seals"]}
+];
 var Q_SECS=15,qTimer=null,qPromptOpen=false;
 function qTestMode(){return /(?:^|[?#&])qtest=1(?:&|$)/.test(location.hash)||/(?:^|[?&])qtest=1(?:&|$)/.test(location.search)}
 function hashStr(s){var n=0;for(var i=0;i<s.length;i++)n=(n*33+s.charCodeAt(i))>>>0;return n}
 function qidFromId(id){return QBANK.length?hashStr(String(id))%QBANK.length:0}
 function assignQ(c){if(!(c.q>=0&&c.q<QBANK.length))c.q=qidFromId(c.id);return c}
-function getQ(c){if(qTestMode())return TEST_Q;var i=(c||C||{}).q;return (i>=0&&QBANK[i])?QBANK[i]:QBANK[0]||TEST_Q}
-function qOrder(c){var rng=mulberry(hashStr((c.id||'')+'|q|'+(c.q||0))),a=[0,1,2,3];for(var i=3;i>0;i--){var j=Math.floor(rng()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function qDeckFor(c,test){var n=(test?TEST_BANK:QBANK).length,start,rest=[],i,j,t,rng;if(!n)return[];
+ start=test?(((c&&c.q>=0?c.q:0)%n)+n)%n:((c&&c.q>=0&&c.q<n)?c.q|0:qidFromId(c&&c.id));
+ for(i=0;i<n;i++)if(i!==start)rest.push(i);
+ rng=mulberry(hashStr(((c&&c.id)||'')+'|qdeck|'+(c&&c.q||0)+'|'+(test?'t':'r')));
+ for(i=rest.length-1;i>0;i--){j=Math.floor(rng()*(i+1));t=rest[i];rest[i]=rest[j];rest[j]=t}
+ return [start].concat(rest)}
+function qDeck(c){return qDeckFor(c||C,qTestMode())}
+function qBank(){return qTestMode()?TEST_BANK:QBANK}
+function getQ(c){c=c||C;var bank=qBank(),deck=qDeck(c),k=(S&&S.qAttempt)|0;if(!bank.length||!deck.length)return TEST_BANK[0];return bank[deck[k%deck.length]]}
+function qOrder(c,qi){var rng=mulberry(hashStr((c.id||'')+'|qopt|'+(c.q||0)+'|'+qi)),a=[0,1,2,3];for(var i=3;i>0;i--){var j=Math.floor(rng()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
 function qExtras(){return qTestMode()?'&qtest=1':''}
 function resignCard(){delete C.raw;try{history.replaceState(null,'',location.pathname+location.search+'#'+cardFrag(C)+qExtras())}catch(e){location.hash=cardFrag(C)+qExtras()}C.raw=encodeCard(C)}
 function cellToItem(i){if(C.free){if(i===12)return -1;return i>12?i-1:i}return i}
@@ -106,13 +121,13 @@ function fmtLocal(d){try{return new Intl.DateTimeFormat(undefined,{weekday:'shor
 // =============== CARD ===============
 var C=null,S=null,verifyMode=false,lastTap={i:-1,t:0,wasMarked:false},promptOpen=false;
 function stateKey(){return 'xlb:card:'+C.id+(qTestMode()?':test':'')}
-function defaultState(){var m=[];for(var i=0;i<25;i++)m.push(false);if(C.free)m[12]=true;return {marks:m,locked:null,theme:null,seenHelp:false,markOrder:[],items:null,qWrong:[],qStart:null,qClosed:false}}
+function defaultState(){var m=[];for(var i=0;i<25;i++)m.push(false);if(C.free)m[12]=true;return {marks:m,locked:null,theme:null,seenHelp:false,markOrder:[],items:null,qAttempt:0,qStart:null,qClosed:false}}
 function save(){if(!verifyMode)lsSet(stateKey(),S)}
 function cellItems(){var it=C.items.slice(0,C.free?24:25);if(C.free)it.splice(12,0,null);return it}
 var tamper=[];
 function openCard(c,verify,problems){C=c;verifyMode=!!verify;tamper=problems||[];
  if(verify){S=defaultState();S.marks=strToMarks(verify.m);if(C.free)S.marks[12]=true;S.locked=verify.ts?{ms:+verify.ts,iso:new Date(+verify.ts).toISOString(),local:fmtLocal(new Date(+verify.ts))}:null}
- else{S=lsGet(stateKey(),null)||defaultState();if(!S.marks||S.marks.length!==25)S=defaultState();if(C.free)S.marks[12]=true;if(!S.markOrder)S.markOrder=[];if(!S.qWrong)S.qWrong=[];
+ else{S=lsGet(stateKey(),null)||defaultState();if(!S.marks||S.marks.length!==25)S=defaultState();if(C.free)S.marks[12]=true;if(!S.markOrder)S.markOrder=[];if(!(S.qAttempt>=0))S.qAttempt=0;
   if(S.items&&S.items.length===C.items.length&&S.items.join('\0')!==C.items.join('\0')){C.items=S.items.slice();resignCard()}}
  assignQ(C);
  document.title=(qTestMode()?'TEST MODE · ':'')+C.team+' – '+C.event;
@@ -163,13 +178,15 @@ function hasSessionQ(){try{return sessionStorage.getItem(qSessKey())==='1'}catch
 function startTrivia(){if(S.locked||!goalResult())return;S.qStart=Date.now();S.qClosed=false;save();sessionQ(true);showTrivia()}
 function resumeTrivia(){if(!S||S.locked||!S.qStart)return;var expired=qElapsed()>=Q_SECS*1000;if(S.qClosed||!hasSessionQ()||expired){failTrivia(expired?'time':'close');return}showTrivia()}
 function showTrivia(){if(S.locked||!goalResult())return;hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=true;qPromptOpen=true;
- var Q=getQ(C),order=qOrder(C),wrong=S.qWrong||[],opts=order.map(function(src,pos){return {pos:pos,src:src,ok:src===0,text:src===0?Q.a:Q.d[src-1],elim:wrong.indexOf(pos)>=0}});
- var btns=opts.map(function(o){return '<button type="button" class="qopt'+(o.elim?' elim':'')+'" data-act="ans:'+o.pos+'"'+(o.elim?' disabled':'')+(qTestMode()?' data-ok="'+(o.ok?1:0)+'"':'')+'>'+esc(o.text)+'</button>'}).join('');
- var m=modal('<div class="quiz" id="quizBox"><div class="qhat">🎅 Christmas Trivia 🎄</div><div class="qtimer" id="qTimer" aria-live="polite">'+Math.ceil(qLeft())+'</div><p class="qprompt">Answer in 15 seconds to lock in your card!</p><h2 class="qtext" id="qText">'+esc(Q.q)+'</h2><div class="qopts" id="qOpts">'+btns+'</div></div>',
-  function(a,m,el){if(a.indexOf('ans:')===0){var pos=+a.slice(4),o=opts[pos];if(!o||o.elim)return;clearQTimer();if(o.ok){S.qStart=null;S.qClosed=false;sessionQ(false);save();m.remove();promptOpen=false;qPromptOpen=false;lockIn()}else{if(S.qWrong.indexOf(pos)<0)S.qWrong.push(pos);save();m.remove();promptOpen=false;qPromptOpen=false;failTrivia('wrong')}}});
+ var bank=qBank(),deck=qDeck(C),k=(S.qAttempt)|0,qi=deck.length?deck[k%deck.length]:0,Q=getQ(C),order=qOrder(C,qi);
+ var opts=order.map(function(src,pos){return {pos:pos,src:src,ok:src===0,text:src===0?Q.a:Q.d[src-1]}});
+ var btns=opts.map(function(o){return '<button type="button" class="qopt" data-act="ans:'+o.pos+'"'+(qTestMode()?' data-ok="'+(o.ok?1:0)+'"':'')+'>'+esc(o.text)+'</button>'}).join('');
+ var wrap=(deck.length&&k>=deck.length)?'<p class="qwrap">You have already seen every trivia question. Questions will repeat.</p>':'';
+ var m=modal('<div class="quiz" id="quizBox"><div class="qhat">🎅 Christmas Trivia 🎄</div><div class="qtimer" id="qTimer" aria-live="polite">'+Math.ceil(qLeft())+'</div><p class="qprompt">Answer in 15 seconds to lock in your card!</p><h2 class="qtext" id="qText">'+esc(Q.q)+'</h2>'+wrap+'<div class="qopts" id="qOpts">'+btns+'</div></div>',
+  function(a,m,el){if(a.indexOf('ans:')===0){var pos=+a.slice(4),o=opts[pos];if(!o)return;clearQTimer();if(o.ok){S.qStart=null;S.qClosed=false;sessionQ(false);save();m.remove();promptOpen=false;qPromptOpen=false;lockIn()}else{m.remove();promptOpen=false;qPromptOpen=false;failTrivia('wrong')}}});
  m.querySelector('.box').classList.add('quizbox');
  clearQTimer();qTimer=setInterval(function(){var left=qLeft(),el=$('#qTimer');if(el){el.textContent=Math.ceil(left);el.classList.toggle('hurry',left<=5)}if(left<=0){clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')}},100)}
-function failTrivia(why){clearQTimer();S.qStart=null;S.qClosed=false;sessionQ(false);save();hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;
+function failTrivia(why){clearQTimer();S.qStart=null;S.qClosed=false;S.qAttempt=(S.qAttempt||0)+1;sessionQ(false);save();hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;
  var overlay=document.createElement('div');overlay.className='humbug';overlay.innerHTML='<div class="humbugcard"><div class="humbugttl">Bah Humbug!</div><div class="humbugsub">'+(why==='wrong'?'That was not the answer.':'Time is up!')+'</div></div>';document.body.appendChild(overlay);
  setTimeout(function(){overlay.remove();applySwap(why)},1600)}
 function applySwap(why){var i=lastSwappable();if(i<0){toast('No square could be swapped.');commit.wasWin=false;render();return}
@@ -177,7 +194,7 @@ function applySwap(why){var i=lastSwappable();if(i<0){toast('No square could be 
  if(pool.length){var rng=mulberry((hashStr(C.id+'|swap|'+(S.markOrder?S.markOrder.length:0))+(Date.now()%997))>>>0);neu=pool[Math.floor(rng()*pool.length)];C.items[ii]=neu;S.items=C.items.slice();resignCard()}
  S.marks[i]=false;if(S.markOrder)S.markOrder=S.markOrder.filter(function(x){return x!==i});save();
  rebuildGrid();commit.wasWin=false;render();layoutCard();
- var msg=neu?('↩️ That square changed to a new item: '+neu+(why==='wrong'?' One wrong answer is now crossed off.':'')):'↩️ That square was unmarked, but no unused items were left to swap in.';
+ var msg=neu?('↩️ That square changed to a new item: '+neu):'↩️ That square was unmarked, but no unused items were left to swap in.';
  toast(msg,4200)}
 function rebuildGrid(){var gh='',its=cellItems();
  its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
@@ -216,7 +233,7 @@ function shareImage(download){var cv=certCanvas();cv.toBlob(async function(blob)
  if(!download&&navigator.canShare){var f=new File([blob],fn,{type:'image/png'});if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],text:certText(),title:'Christmas Lights Bingo Winner'});return}catch(e){if(e&&e.name==='AbortError')return}}}
  var u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);
  toast(download?'⬇️ Image saved':'Sharing images is not supported here, so the image was downloaded instead.',2800)},'image/png')}
-function showHelp(){var t=THEMES[S.theme||C.theme];modal('<div style="font-size:40px">🚗🎄✨</div><h2>How to Play</h2><div style="text-align:left;font-weight:600;font-size:16px;line-height:1.45"><p>👆 <b>Tap</b> a square when your car spots it.</p><p>👆👆 <b>Double-tap</b> a marked square to un-mark a mistake.</p><p>🎯 Goal: <b>'+esc(GOALS[C.goal].name)+'</b> ('+esc(GOALS[C.goal].desc)+').</p><p>🔒 When you hit the goal, <b>lock in</b> and answer a short Christmas trivia question (15 seconds — no looking it up!). Get it right and your finish time is recorded to the second. A wrong answer or a timeout swaps your most recent square for a new item.</p><p>💾 Your marks save automatically, so it is OK if the app closes. Just reopen the same link.</p></div><div class="row"><button class="btn big" data-act="ok">Let’s go! 🎅</button></div>',function(a,m){m.remove()}).dataset.soft=1}
+function showHelp(){var t=THEMES[S.theme||C.theme];modal('<div style="font-size:40px">🚗🎄✨</div><h2>How to Play</h2><div style="text-align:left;font-weight:600;font-size:16px;line-height:1.45"><p>👆 <b>Tap</b> a square when your car spots it.</p><p>👆👆 <b>Double-tap</b> a marked square to un-mark a mistake.</p><p>🎯 Goal: <b>'+esc(GOALS[C.goal].name)+'</b> ('+esc(GOALS[C.goal].desc)+').</p><p>🔒 When you hit the goal, <b>lock in</b> and answer a short Christmas trivia question (15 seconds — no looking it up!). Get it right and your finish time is recorded to the second. A wrong answer or a timeout swaps your most recent square for a new item, and the next lock-in gets a new question.</p><p>💾 Your marks save automatically, so it is OK if the app closes. Just reopen the same link.</p></div><div class="row"><button class="btn big" data-act="ok">Let’s go! 🎅</button></div>',function(a,m){m.remove()}).dataset.soft=1}
 function showMenu(){var th='';THEME_KEYS.forEach(function(k){var cc=THEMES[k].cert;th+='<button data-act="th:'+k+'" class="'+((S.theme||C.theme)===k?'sel':'')+'" style="background:'+cc.bg+';color:'+(k==='wonderland'?'#0d3b66':'#fff')+'">'+THEMES[k].name+'</button>'});
  modal('<h2>🎨 Pick a Theme</h2><div class="themes">'+th+'</div><div class="row"><button class="btn" data-act="help">❓ How to play</button>'+(S.locked?(C.oh?'<button class="btn" data-act="orgreset">🔑 Organizer reset</button>':''):'<button class="btn" data-act="reset">🧹 Reset card</button>')+'<button class="btn big" data-act="close">Done</button></div><p class="hint" style="margin-top:10px">Card ID '+esc(C.id)+' · '+esc(C.team)+(S.locked?'<br>🔒 Locked cards can only be reset by the organizer'+(C.oh?' with the organizer code.':' (no organizer code was set for this card).'):'')+'</p>',
  function(a,m){if(a.indexOf('th:')===0){S.theme=a.slice(3);save();setTheme(S.theme);m.querySelectorAll('.themes button').forEach(function(b){b.classList.toggle('sel',b.dataset.act===a)})}
@@ -274,7 +291,7 @@ function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.le
    var pick=a.slice(0,need),sig=pick.join('|');tries++}while(sigs[sig]&&tries<100);sigs[sig]=1;
    var cid=rid(5);cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):'',q:nq?qix[ti%nq]:0})});
  G.cards=cards;lsSet('xlb:gen',G);renderCards();
- var qw=$('#qBatchWarn');if(qw){qw.classList.toggle('hidden',!qWarn);if(qWarn)qw.textContent='⚠️ You generated '+teams.length+' cards but there are only '+nq+' trivia questions, so some cards share a question. Generate fewer cards for one unique question each.';}
+ var qw=$('#qBatchWarn');if(qw){qw.classList.toggle('hidden',!qWarn);if(qWarn)qw.textContent='⚠️ You generated '+teams.length+' cards but there are only '+nq+' trivia questions, so some cards will share a first question. Generate fewer cards so each car starts with a unique question.';}
  setTimeout(function(){$('#cardsPanel').scrollIntoView({behavior:'smooth'})},50)}
 function renderCards(){var p=$('#cardsPanel');if(!G.cards||!G.cards.length){p.classList.add('hidden');return}p.classList.remove('hidden');
  var h='',bad=0;G.cards.forEach(function(c,i){var qi=qrInfo(linkFor(c));if(!qi.ok)bad++;h+='<div class="cardrow"><div class="nm">'+esc(c.team)+'<small>Card '+esc(c.id)+' · '+esc(GOALS[c.goal].name)+' · '+esc(THEMES[c.theme].name)+(c.oh?' · 🔑':'')+'</small>'+(qi.ok?'':'<small class="qrwarn">⚠️ Link is '+qi.len+' characters: '+(qi.tooLong?'too long for a QR code':'QR may not scan')+'. Use Share or Link.</small>')+'</div><button class="btn big" data-gact="share" data-i="'+i+'">📤 Share</button><button class="btn" data-gact="copy" data-i="'+i+'">📋 Link</button><button class="btn" data-gact="qr" data-i="'+i+'">🔳 QR</button><button class="btn" data-gact="open" data-i="'+i+'">▶️ Open</button><button class="btn testopen" data-gact="opentest" data-i="'+i+'">🧪 Open in test mode</button></div>'});
@@ -325,13 +342,18 @@ document.addEventListener('DOMContentLoaded',function(){
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(layoutCard);
 });
 window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard,GOALS:GOALS,encodeCard:encodeCard,decodeCard:decodeCard,cardFrag:cardFrag,linkFor:linkFor,sig:sig,hmacHex:hmacHex,smsHref:smsHref,orgHash:orgHash,orgKey:orgKey,qrInfo:qrInfo,DEFAULT_ITEMS:DEFAULT_ITEMS,
- qCount:function(){return QBANK.length},qBankScan:function(){var n=QBANK.length,bad=0,curly=0,ellip=0,acute=0,i,blob,reBad=/â|\uFFFD/;
+ qCount:function(){return QBANK.length},qBankScan:function(){var n=QBANK.length,bad=0,curly=0,ellip=0,acute=0,legacy=0,i,blob,reBad=/â|\uFFFD/;
   for(i=0;i<n;i++){blob=[QBANK[i].q,QBANK[i].a].concat(QBANK[i].d||[]).join("\n");
    if(reBad.test(blob)||blob.indexOf("\uFFFD")>=0)bad++;
    if(/[\u201C\u201D]/.test(blob))curly++;
    if(/\u2026/.test(blob))ellip++;
-   if(/\u00E9/.test(blob))acute++;}
-  return {n:n,bad:bad,curly:curly,ellip:ellip,acute:acute}},get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qWrong(){return S&&S.qWrong},get qLeft(){return qLeft()},
+   if(/\u00E9/.test(blob))acute++;
+   if(/four main food groups/i.test(blob))legacy++;}
+  return {n:n,bad:bad,curly:curly,ellip:ellip,acute:acute,legacy:legacy}},
+ qDeckFor:qDeckFor,qTestCount:function(){return TEST_BANK.length},
+ qMeta:function(){var bank=qBank(),deck=qDeck(C),k=(S&&S.qAttempt)|0,n=deck.length,idx=n?deck[k%n]:-1,Q=n?bank[idx]:null,lab=Q&&/^TEST(?: \d+)?:/.test(Q.q)?Q.q.split(":")[0]:null;
+  return {n:bank.length,test:qTestMode(),attempt:k,start:C&&C.q,idx:idx,wrapped:k>=n,label:lab}},
+ get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qAttempt(){return S&&S.qAttempt},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
  simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)}};
 })();

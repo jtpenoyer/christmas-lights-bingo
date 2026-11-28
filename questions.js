@@ -1,6 +1,6 @@
 // Christmas pop-culture trivia bank. Family-friendly; one unambiguous correct answer (a) and three distractors (d).
 module.exports = [
-{q:"In Elf, what are the four main food groups Buddy names?",a:"Candy, candy canes, candy corns, and syrup",d:["Cookies, cocoa, cake, and pie","Milk, cookies, pie, and fudge","Gumdrops, jam, honey, and frosting"]},
+{q:"In Meet Me in St. Louis, who first sang “Have Yourself a Merry Little Christmas”?",a:"Judy Garland",d:["Bing Crosby","Frank Sinatra","Doris Day"]},
 {q:"In Elf, Buddy says the best way to spread Christmas cheer is…",a:"Singing loud for all to hear",d:["Giving presents to everyone","Baking cookies for Santa","Decorating the tallest tree"]},
 {q:"In Elf, Buddy says, “I just like to smile,” because…",a:"Smiling's his favorite",d:["Santa told him to","It makes the lights brighter","It scares the fake Santa"]},
 {q:"In Elf, Buddy pours which topping on his spaghetti?",a:"Maple syrup",d:["Ketchup","Gravy","Chocolate sauce"]},

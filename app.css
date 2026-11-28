@@ -163,6 +163,7 @@ body,[data-theme=sweater]{--bg:#b3121f;--bg2:#7d0b14;--ink:#fff8e7;--paper:#fff8
 .qopt{border:3px solid var(--accent);background:var(--paper);color:var(--cellink);border-radius:12px;padding:10px 8px;font-weight:800;font-size:clamp(13px,3.4vw,16px);line-height:1.2;cursor:pointer;min-height:44px}
 .qopt:active{transform:scale(.97)}
 .qopt.elim{opacity:.45;text-decoration:line-through;pointer-events:none;filter:grayscale(.4)}
+.qwrap{font-size:13px;font-weight:800;margin:4px 0 8px;color:#c8102e}
 @media (max-height:400px){
  .modal .box.quizbox{padding:6px 8px}
  .quiz .qhat{font-size:14px}

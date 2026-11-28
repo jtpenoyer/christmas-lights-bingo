@@ -31,8 +31,8 @@ https://jtpenoyer.github.io/christmas-lights-bingo/
 Tests: serve this folder on http://localhost:8765 (python3 -m http.server 8765), then `cd tests && npm i && npx playwright install chromium && node e2e.js`.
 
 ## Trivia lock-in (v3)
-When a team confirms lock-in, they get a 15-second multiple-choice Christmas trivia question. A correct answer records the finish time and opens the certificate. A wrong answer or a timeout plays a "Bah Humbug!" animation, unmarks the most recently marked square, and swaps in a new unused item (the link is re-signed so verification still works). The same question comes back next time, with already-wrong answers crossed off (a timeout does not eliminate an option). Each card in a batch gets a unique question. Closing the app during a question counts as a timeout; backgrounding continues the timer from a saved timestamp.
+When a team confirms lock-in, they get a 15-second multiple-choice Christmas trivia question. A correct answer records the finish time and opens the certificate. A wrong answer or a timeout plays a "Bah Humbug!" animation, unmarks the most recently marked square, and swaps in a new unused item (the link is re-signed so verification still works). The next lock-in attempt gets a new question (no repeats on a card until the bank is used up, then questions cycle). Each card in a batch gets a unique first question and its own shuffled order. Closing the app during a question counts as a timeout and does not skip to a new question; backgrounding continues the timer from a saved timestamp.
 
-Tests and screenshots use a dummy question via `&qtest=1` so the real bank is not shown in QA.
+Tests and screenshots use dummy questions (`TEST 1`, `TEST 2`, …) via `&qtest=1` so the real bank is not shown in QA.
 
 The generator has an **🧪 Open in test mode** button on each card (for the organizer only). It opens the dummy question and stores marks separately so it will not change the real card. Share, Copy, QR, and Share all still send the real link.

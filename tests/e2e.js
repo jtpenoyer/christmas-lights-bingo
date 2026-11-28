@@ -16,7 +16,8 @@ const dismissHelp=async p=>{
   await p.evaluate(()=>document.querySelectorAll('.modal').forEach(m=>{if(!m.querySelector('#quizBox')&&!m.querySelector('.cert')&&!m.querySelector('.humbugcard'))m.remove()}));
 };
 const qt=u=>u.includes('qtest=1')?u:u+(u.includes('#')?'&':'#')+'qtest=1';
-const isDummy=async p=>((await p.locator('#qText').textContent())||'').startsWith('TEST:');
+const isDummy=async p=>/^TEST(?: \d+)?:/.test(((await p.locator('#qText').textContent())||''));
+const dummyLabel=async p=>((((await p.locator('#qText').textContent())||'').match(/^(TEST(?: \d+)?)/)||[])[1]||'');
 async function waitQuiz(p){await p.waitForSelector('#quizBox',{timeout:8000});ok('T quiz uses dummy question only (no real bank text)',await isDummy(p))}
 async function answerQ(p,which){await waitQuiz(p);if(which==='correct')await p.locator('.qopt[data-ok="1"]').tap({force:true});else await p.locator('.qopt[data-ok="0"]:not(.elim)').first().tap({force:true})}
 async function confirmLock(p){const y=p.locator('.modal [data-act=yes]');await y.waitFor({state:'attached',timeout:5000});await y.tap({force:true})}
@@ -55,12 +56,17 @@ const links=(await p.evaluate(()=>{const G=JSON.parse(localStorage.getItem('xlb:
 ok('card links are signed (&s=)',links.every(l=>/&s=[0-9a-f]{16}/.test(l)),'length '+links[0].length);
 const qCount=await p.evaluate(()=>window.__bingo.qCount());
 ok('T trivia bank has at least 80 questions',qCount>=80,String(qCount));
-ok('T each card in the batch has a unique question index',new Set(G.cards.map(c=>c.q)).size===G.cards.length);
+ok('T each card in the batch has a unique first-question start index',new Set(G.cards.map(c=>c.q)).size===G.cards.length);
 ok('T question indexes are in range',G.cards.every(c=>Number.isInteger(c.q)&&c.q>=0&&c.q<qCount));
+const decks=await p.evaluate(()=>{const G=JSON.parse(localStorage.getItem('xlb:gen'));return G.cards.map(c=>({id:c.id,q:c.q,deck:window.__bingo.qDeckFor(c,false)}))});
+ok('T each card deck starts at its signed start index',decks.every(d=>d.deck[0]===d.q));
+ok('T each card order is a full no-repeat permutation of the bank',decks.every(d=>d.deck.length===qCount&&new Set(d.deck).size===qCount&&d.deck.every(i=>i>=0&&i<qCount)));
+ok('T different cards get different question orders',new Set(decks.map(d=>d.deck.join(','))).size===decks.length);
 ok('T question index is encoded in the signed payload',await p.evaluate(u=>{const c=u.split('#c=')[1].split('&')[0];const bin=atob(c.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((c.length+3)%4));return /"q":\d+/.test(bin)},links[0]));
 const qScan=await p.evaluate(()=>window.__bingo.qBankScan());
 ok('T decoded bank has 85 questions',qScan.n===85,JSON.stringify({n:qScan.n}));
 ok('T every real question and answer decodes without mojibake',qScan.bad===0,JSON.stringify({bad:qScan.bad}));
+ok('T revealed example question is not in the live bank',qScan.legacy===0,JSON.stringify({legacy:qScan.legacy}));
 ok('T UTF-8 typography survived decode (curly quotes and ellipses)',qScan.curly>0&&qScan.ellip>0,JSON.stringify({curly:qScan.curly,ellip:qScan.ellip,acute:qScan.acute}));
 const cardRT=await p.evaluate(()=>{
   const B=window.__bingo;
@@ -253,23 +259,29 @@ for(const [ua,name,prefix] of [[IOS_UA,'iOS','sms:?&body='],[AND_UA,'Android','s
 ({ctx,p}=await mk(390,844));
 const tWrong=await cornersLink(p,'TWRNG');
 await p.goto(tWrong);await p.waitForTimeout(500);await dismissHelp(p);await completeCorners(p);
-const before=await p.evaluate(()=>({items:window.__bingo.card.items.slice(),hash:location.hash,txt:document.querySelector('#grid .cell[data-i="24"] .lbl').dataset.p}));
-await confirmLock(p);await answerQ(p,'wrong');
+await confirmLock(p);await waitQuiz(p);
+const before=await p.evaluate(()=>({items:window.__bingo.card.items.slice(),hash:location.hash,txt:document.querySelector('#grid .cell[data-i="24"] .lbl').dataset.p,label:(document.querySelector('#qText')||{}).textContent,attempt:window.__bingo.qAttempt}));
+ok('T first attempt shows a dummy question',await isDummy(p));
+await answerQ(p,'wrong');
 await p.waitForTimeout(2000);
 ok('T wrong answer shows Bah Humbug then returns to the card',await p.locator('.humbug').count()===0&&await p.locator('#quizBox').count()===0&&await p.locator('.cert').count()===0);
 ok('T most recently marked square was unmarked',!(await p.locator('#grid .cell[data-i="24"]').evaluate(e=>e.classList.contains('marked'))));
-const afterSwap=await p.evaluate(()=>({items:window.__bingo.card.items.slice(),hash:location.hash,txt:document.querySelector('#grid .cell[data-i="24"] .lbl').dataset.p,wrong:(window.__bingo.qWrong||[]).slice(),win:!!window.__bingo.GOALS[window.__bingo.card.goal].test(window.__bingo.state.marks)}));
+const afterSwap=await p.evaluate(()=>({items:window.__bingo.card.items.slice(),hash:location.hash,txt:document.querySelector('#grid .cell[data-i="24"] .lbl').dataset.p,attempt:window.__bingo.qAttempt,win:!!window.__bingo.GOALS[window.__bingo.card.goal].test(window.__bingo.state.marks)}));
 ok('T square item was replaced with a new unused item',afterSwap.txt!==before.txt&&afterSwap.items[23]!==before.items[23]&&before.items.indexOf(afterSwap.items[23])<0);
 ok('T card no longer meets the goal after the swap',!afterSwap.win);
 ok('T card was re-signed after the swap',afterSwap.hash!==before.hash&&/&s=[0-9a-f]{16}/.test(afterSwap.hash));
-ok('T wrong answer is recorded for elimination',afterSwap.wrong.length===1);
+ok('T failed attempt is persisted on the card',afterSwap.attempt===1,JSON.stringify({attempt:afterSwap.attempt}));
 await p.screenshot({path:SS+'25-trivia-after-wrong-swap.png'});
+const firstLabel=((before.label||'').match(/^(TEST(?: \d+)?)/)||[])[1]||'';
+await p.reload();await p.waitForTimeout(700);await dismissHelp(p);
+ok('T attempt count survives reload',await p.evaluate(()=>window.__bingo.qAttempt)===1);
 await p.locator('#grid .cell[data-i="24"]').tap();await p.waitForTimeout(500);
 await confirmLock(p);await waitQuiz(p);
-ok('T second attempt is the SAME dummy question',await isDummy(p));
-ok('T previously wrong option is crossed off',await p.locator('#qOpts .qopt.elim').count()===1);
-ok('T three options remain answerable',await p.locator('#qOpts .qopt:not(.elim)').count()===3);
-await p.screenshot({path:SS+'26-trivia-eliminated-option.png'});
+const secondLabel=await dummyLabel(p);
+ok('T second attempt is a different dummy question',await isDummy(p)&&secondLabel&&secondLabel!==firstLabel,JSON.stringify({first:firstLabel,second:secondLabel}));
+ok('T no answers are crossed off (elimination removed)',await p.locator('#qOpts .qopt.elim').count()===0);
+ok('T all four options are answerable',await p.locator('#qOpts .qopt').count()===4);
+await p.screenshot({path:SS+'26-trivia-second-dummy-question.png'});
 await answerQ(p,'correct');await p.waitForTimeout(1400);
 ok('T correct on second try locks in and shows certificate',await p.locator('.cert').count()===1);
 const vSwapUrl=await p.evaluate(()=>{const marks=window.__bingo.state.marks,locked=window.__bingo.state.locked,C=window.__bingo.card;let n=0;for(let i=0;i<25;i++)if(marks[i])n+=Math.pow(2,i);const w=n.toString(36)+'.'+locked.ms;const frag=window.__bingo.cardFrag(C);return location.origin+location.pathname+'#'+frag+'&w='+w+'&ws='+window.__bingo.sig('w|'+(C.raw||window.__bingo.encodeCard(C))+'|'+w)+'&qtest=1'});
@@ -287,12 +299,14 @@ await ctx.close();
 const tTime=await cornersLink(p,'TTIME');
 await p.goto(tTime);await p.waitForTimeout(500);await dismissHelp(p);await completeCorners(p);
 await confirmLock(p);await waitQuiz(p);
+const timedLabel=await dummyLabel(p);
 await p.evaluate(()=>window.__bingo.forceTimeout());
 await p.waitForTimeout(2000);
 ok('T timeout unmarks the last square',!(await p.locator('#grid .cell[data-i="24"]').evaluate(e=>e.classList.contains('marked'))));
-ok('T timeout eliminates no answers',(await p.evaluate(()=>(window.__bingo.qWrong||[]).length))===0);
+ok('T timeout consumes the attempt',await p.evaluate(()=>window.__bingo.qAttempt)===1);
 await p.locator('#grid .cell[data-i="24"]').tap();await p.waitForTimeout(500);
 await confirmLock(p);await waitQuiz(p);
+ok('T after a timeout, the next question is a new dummy',await isDummy(p)&&(await dummyLabel(p))!==timedLabel,JSON.stringify({first:timedLabel,next:await dummyLabel(p)}));
 ok('T after a timeout, no options are crossed off',await p.locator('#qOpts .qopt.elim').count()===0);
 await p.evaluate(()=>document.querySelectorAll('.modal').forEach(m=>m.remove()));
 await ctx.close();
@@ -302,20 +316,28 @@ const tMid=await cornersLink(p,'TMIDQ');
 await p.goto(tMid);await p.waitForTimeout(500);await dismissHelp(p);await completeCorners(p);
 await confirmLock(p);await waitQuiz(p);
 await p.evaluate(()=>{const st=window.__bingo.state;st.qStart=Date.now()-5000;const k='xlb:card:'+window.__bingo.card.id;localStorage.setItem(k,JSON.stringify(st))});
+const midLabel=await dummyLabel(p);
 await p.reload();await p.waitForTimeout(800);await waitQuiz(p);
 const left=await p.evaluate(()=>window.__bingo.qLeft);
 ok('T reopening mid-question resumes the timer with elapsed time counted',left>7.5&&left<12,'left='+left);
+ok('T reopening mid-question shows the same pending question',(await dummyLabel(p))===midLabel,JSON.stringify({before:midLabel,after:await dummyLabel(p)}));
+ok('T mid-question reopen does not consume the attempt',await p.evaluate(()=>window.__bingo.qAttempt)===0);
 await ctx.close();
 
 ({ctx,p}=await mk(390,844));
 const tClose=await cornersLink(p,'TCLOS');
 await p.goto(tClose);await p.waitForTimeout(500);await dismissHelp(p);await completeCorners(p);
 await confirmLock(p);await waitQuiz(p);
+const closeLabel=await dummyLabel(p);
 await p.evaluate(()=>window.__bingo.simulateClose());
 await p.reload();await p.waitForTimeout(2200);
 ok('T closing mid-question is treated as a timeout (question does not resume)',await p.locator('#quizBox').count()===0);
 ok('T close/timeout swapped the last marked square',!(await p.locator('#grid .cell[data-i="24"]').evaluate(e=>e.classList.contains('marked'))));
-ok('T close/timeout did not eliminate an answer',(await p.evaluate(()=>(window.__bingo.qWrong||[]).length))===0);
+ok('T close/timeout consumes the pending attempt',await p.evaluate(()=>window.__bingo.qAttempt)===1);
+await p.locator('#grid .cell[data-i="24"]').tap({force:true});await p.waitForTimeout(500);
+await confirmLock(p);await waitQuiz(p);
+ok('T after a close/timeout, the next attempt is a new question',await isDummy(p)&&(await dummyLabel(p))!==closeLabel,JSON.stringify({pending:closeLabel,next:await dummyLabel(p)}));
+await p.evaluate(()=>document.querySelectorAll('.modal').forEach(m=>m.remove()));
 await ctx.close();
 
 for(const [n,w,h] of [['iphone-portrait',390,844],['iphone-landscape',844,390],['landscape-with-bars',740,300],['iphone-landscape-with-bars',844,344]]){
@@ -330,6 +352,31 @@ for(const [n,w,h] of [['iphone-portrait',390,844],['iphone-landscape',844,390],[
  }catch(e){ok('T quiz fits '+n+' '+w+'x'+h,false,String(e).split('\n')[0]);}
  await ctx.close();
 }
+
+({ctx,p}=await mk(390,844));
+const tRot=await cornersLink(p,'TROTQ');
+await p.goto(tRot);await p.waitForTimeout(500);await dismissHelp(p);
+const rot=await p.evaluate(async()=>{
+  const B=window.__bingo, n=B.qTestCount(), labels=[], seen=new Set();
+  const mark=()=>{const S=B.state;[0,4,20,24].forEach(i=>{S.marks[i]=true;if(S.markOrder.indexOf(i)<0)S.markOrder.push(i)})};
+  for(let i=0;i<n+1;i++){
+    document.querySelectorAll('.modal,.humbug').forEach(x=>x.remove());
+    mark();B.startTrivia();
+    await new Promise(r=>setTimeout(r,250));
+    const t=(document.querySelector('#qText')||{}).textContent||'';
+    const lab=(t.match(/^(TEST(?: \d+)?)/)||[])[1]||'';
+    const wrapped=!!document.querySelector('.qwrap');
+    labels.push({lab,wrapped,attempt:B.qAttempt,ok:/^TEST(?: \d+)?:/.test(t)});
+    seen.add(lab);
+    B.forceTimeout();
+    await new Promise(r=>setTimeout(r,2000));
+  }
+  const firstN=labels.slice(0,n);
+  return {n,labels,uniqueFirstCycle:new Set(firstN.map(x=>x.lab)).size===n,allDummy:labels.every(x=>x.ok&&x.lab),wrapShown:labels[n]&&labels[n].wrapped,wrapMatchesFirst:labels[n]&&labels[n].lab===labels[0].lab,noWrapBefore:firstN.every(x=>!x.wrapped)};
+});
+ok('T test mode rotates through several distinct dummy questions',rot.uniqueFirstCycle&&rot.allDummy&&rot.n>=4,JSON.stringify({n:rot.n,labs:rot.labels.map(x=>x.lab),unique:rot.uniqueFirstCycle}));
+ok('T a card that uses up the dummy bank then reuses questions',rot.wrapMatchesFirst&&rot.wrapShown&&rot.noWrapBefore,JSON.stringify({wrap:rot.wrapShown,match:rot.wrapMatchesFirst,noWrapBefore:rot.noWrapBefore,first:rot.labels[0]&&rot.labels[0].lab,cycled:rot.labels[rot.n]&&rot.labels[rot.n].lab}));
+await ctx.close();
 
 ({ctx,p}=await mk(390,844));
 await p.goto(BASE);await p.waitForTimeout(400);
