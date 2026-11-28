@@ -58,7 +58,7 @@ module.exports = [
 {q:"In The Muppet Christmas Carol, Gonzo narrates the story as…",a:"Charles Dickens",d:["William Shakespeare","A Christmas angel","A London newspaper man"]},
 {q:"In The Muppet Christmas Carol, who is Gonzo's sidekick in telling the story?",a:"Rizzo the Rat",d:["Fozzie Bear","Animal","Beaker"]},
 {q:"“All I Want for Christmas Is You” is famously sung by…",a:"Mariah Carey",d:["Madonna","Whitney Houston","Celine Dion"]},
-{q:"“Last Christmas” was originally recorded by…",a:"Wham!",d:["The Beatles","Queen","The Police"]},
+{q:"“Do They Know It's Christmas?” was originally recorded by…",a:"Band Aid",d:["USA for Africa","The Beatles","Queen"]},
 {q:"“Feliz Navidad” was written and first recorded by…",a:"José Feliciano",d:["Ricky Martin","Gloria Estefan","Carlos Santana"]},
 {q:"In “The Twelve Days of Christmas,” what is given on the fifth day?",a:"Five gold rings",d:["Five calling birds","Five French hens","Five swans a-swimming"]},
 {q:"The classic song “The Christmas Song” begins with which line?",a:"Chestnuts roasting on an open fire",d:["Jack Frost nipping at your nose","Sleigh bells ring, are you listening","Dashing through the snow"]},

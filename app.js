@@ -62,7 +62,7 @@ function strToMarks(s){var n=parseInt(s,36)||0,m=[];for(var i=0;i<25;i++){m.push
 function baseUrl(){return location.href.split('#')[0]}
 function cardUrl(c,base){return (base||baseUrl())+'#'+cardFrag(c)}
 // ---------- trivia ----------
-var QBANK=(function(){try{var k='xlb-q-2026',raw=atob('__QBANK__'),o='';for(var i=0;i<raw.length;i++)o+=String.fromCharCode(raw.charCodeAt(i)^k.charCodeAt(i%k.length));return JSON.parse(o)}catch(e){return []}})();
+var QBANK=(function(){try{var k='xlb-q-2026',raw=atob('__QBANK__'),b=new Uint8Array(raw.length),i;for(i=0;i<raw.length;i++)b[i]=raw.charCodeAt(i)^k.charCodeAt(i%k.length);return JSON.parse(new TextDecoder().decode(b))}catch(e){return []}})();
 var TEST_Q={q:"TEST: What color is Rudolph's nose?",a:'Red',d:['Green','Blue','Gold']};
 var Q_SECS=15,qTimer=null,qPromptOpen=false;
 function qTestMode(){return /(?:^|[?#&])qtest=1(?:&|$)/.test(location.hash)||/(?:^|[?&])qtest=1(?:&|$)/.test(location.search)}
@@ -324,8 +324,14 @@ document.addEventListener('DOMContentLoaded',function(){
  iconize();route();
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(layoutCard);
 });
-window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard,GOALS:GOALS,encodeCard:encodeCard,cardFrag:cardFrag,linkFor:linkFor,sig:sig,hmacHex:hmacHex,smsHref:smsHref,orgHash:orgHash,orgKey:orgKey,qrInfo:qrInfo,DEFAULT_ITEMS:DEFAULT_ITEMS,
- qCount:function(){return QBANK.length},get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qWrong(){return S&&S.qWrong},get qLeft(){return qLeft()},
+window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard,GOALS:GOALS,encodeCard:encodeCard,decodeCard:decodeCard,cardFrag:cardFrag,linkFor:linkFor,sig:sig,hmacHex:hmacHex,smsHref:smsHref,orgHash:orgHash,orgKey:orgKey,qrInfo:qrInfo,DEFAULT_ITEMS:DEFAULT_ITEMS,
+ qCount:function(){return QBANK.length},qBankScan:function(){var n=QBANK.length,bad=0,curly=0,ellip=0,acute=0,i,blob,reBad=/â|\uFFFD/;
+  for(i=0;i<n;i++){blob=[QBANK[i].q,QBANK[i].a].concat(QBANK[i].d||[]).join("\n");
+   if(reBad.test(blob)||blob.indexOf("\uFFFD")>=0)bad++;
+   if(/[\u201C\u201D]/.test(blob))curly++;
+   if(/\u2026/.test(blob))ellip++;
+   if(/\u00E9/.test(blob))acute++;}
+  return {n:n,bad:bad,curly:curly,ellip:ellip,acute:acute}},get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qWrong(){return S&&S.qWrong},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
  simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)}};
 })();

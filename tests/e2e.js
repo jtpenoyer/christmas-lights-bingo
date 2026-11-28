@@ -58,6 +58,19 @@ ok('T trivia bank has at least 80 questions',qCount>=80,String(qCount));
 ok('T each card in the batch has a unique question index',new Set(G.cards.map(c=>c.q)).size===G.cards.length);
 ok('T question indexes are in range',G.cards.every(c=>Number.isInteger(c.q)&&c.q>=0&&c.q<qCount));
 ok('T question index is encoded in the signed payload',await p.evaluate(u=>{const c=u.split('#c=')[1].split('&')[0];const bin=atob(c.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((c.length+3)%4));return /"q":\d+/.test(bin)},links[0]));
+const qScan=await p.evaluate(()=>window.__bingo.qBankScan());
+ok('T decoded bank has 85 questions',qScan.n===85,JSON.stringify({n:qScan.n}));
+ok('T every real question and answer decodes without mojibake',qScan.bad===0,JSON.stringify({bad:qScan.bad}));
+ok('T UTF-8 typography survived decode (curly quotes and ellipses)',qScan.curly>0&&qScan.ellip>0,JSON.stringify({curly:qScan.curly,ellip:qScan.ellip,acute:qScan.acute}));
+const cardRT=await p.evaluate(()=>{
+  const B=window.__bingo;
+  const custom='🎄 “Café lights”…';
+  const items=[custom].concat(B.DEFAULT_ITEMS).slice(0,24);
+  const c={id:'EMOJ1',event:'Holiday “Lights”…',team:'Team 🎅 café',goal:'line',theme:'sweater',free:true,items,ct:1,q:0};
+  const enc=B.encodeCard(c), dec=B.decodeCard(enc);
+  return {ok:!!dec&&dec.team===c.team&&dec.event===c.event&&dec.items[0]===custom&&dec.items.every((x,i)=>x===items[i]),teamOk:dec&&dec.team===c.team,eventOk:dec&&dec.event===c.event,itemOk:dec&&dec.items[0]===custom};
+});
+ok('T card links with emoji, curly quotes, and accents round-trip',cardRT.ok,JSON.stringify(cardRT));
 
 await p.locator('[data-gact=qr]').first().tap();await p.waitForTimeout(300);await p.screenshot({path:SS+'03-generator-qr.png'});
 await p.locator('.modal [data-act=close]').tap();
