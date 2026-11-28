@@ -11,14 +11,13 @@ Source pieces: index.src.html, app.css, app.js, qr.js -> `node build.js` rebuild
    Marks, lock-in and timestamp save in that browser's localStorage under the card ID.
 
 Tap = mark. Double-tap a marked square = un-mark. When the goal is complete, a prompt asks to lock in;
-lock-in records the time (local with seconds + ISO) and freezes the card. The certificate can be texted (share sheet / sms:),
-shared or saved as a PNG, and includes a read-only "View card" verification link.
+lock-in records the time (local with seconds + ISO) and freezes the card. The certificate can be sent to the group chat (share sheet with the image + a short announcement, or SMS with the text) or copied as a PNG. A read-only verification link (`&w=` / `&ws=`) still exists in the app, but it is not included in the shared text.
 
 Tests: /workspace/bingo-test/e2e.js (Playwright). Results: test-results.txt. Screenshots: screenshots-review/.
 
 ## v2 (review fixes)
 - Organizer code (generator, optional): only a 10-char HMAC fingerprint goes in each card. Locked cards hide Reset; "Organizer reset" appears only if a code was set and requires it.
-- Right after lock-in the certificate opens with “📲 Send certificate to group chat” (share sheet with the certificate image + a playful theme line, or SMS with the text). The official result is the lock-in timestamp; ties go to the first certificate image posted in the group chat. The bottom of the certificate has only Copy Image and Close.
+- Right after lock-in the certificate opens with “📲 Send certificate to group chat” (share sheet with the certificate image + a short announcement, or SMS with the text). The shared text is only `🎄` plus the playful theme line, or `🧪 TEST 🎄` plus the line in test mode. The announcement’s time is a short local time with seconds (no date or time zone). The official result is the lock-in timestamp on the certificate image; ties go to the first certificate image posted in the group chat. The bottom of the certificate has only Copy Image and Close.
 - Links are signed: `#c=<payload>&s=<hmac16>`; verification links add `&w=<marks>.<ms>&ws=<hmac16>`. HMAC-SHA256 keyed with a build constant (build.js, override with BINGO_SIGN_KEY; changing it invalidates old links). Mismatch, missing signature, or impossible lock time (before card creation / in the future) shows a red MODIFIED CARD banner and flags the certificate text.
 - Text floor 11px: wider landscape board, compact short-landscape sidebar, emoji-inline/tight modes, soft-hyphen dictionary used only when whole words would get small, shorter default labels.
 - SMS fallback: iOS `sms:?&body=`, others `sms:?body=`.

@@ -199,7 +199,10 @@ await p.screenshot({path:SS+'06-certificate-north-pole-prompt.png'});
 const fitsCert=await p.evaluate(()=>{const b=document.querySelector('.modal .box');return b.scrollHeight<=b.clientHeight+1});ok('certificate + prompt fits on iPhone without scrolling',fitsCert);
 await p.locator('#btnNorthPole').tap({force:true});await p.waitForFunction(()=>(window.__shareCalls||[]).length>=1,null,{timeout:8000}).catch(()=>{});
 let calls=await p.evaluate(()=>window.__shareCalls);const npText=calls.length?calls[calls.length-1].text:'';const npFiles=calls.length?calls[calls.length-1].files:0;
-ok('F2 send-to-group share includes announcement, card ID and lock time',npText.includes('Card ID: '+G.cards[0].id)&&npText.includes(st.local)&&npText.includes(st.iso)&&npText.includes('group chat')&&!/CHRISTMAS LIGHTS BINGO!/.test(npText)&&!/locked in their card!/.test(npText),npText.split('\n').slice(0,4).join(' | '));
+const shortT=await p.evaluate(()=>window.__bingo.fmtShortTime(new Date(window.__bingo.state.locked.ms)));
+const expectedShare=await p.evaluate(()=>window.__bingo.certText());
+ok('F2 send-to-group share is only the test-mode announcement',npText===expectedShare&&npText.startsWith('🧪 TEST 🎄 ')&&npText.includes(shortT)&&!npText.includes(st.local)&&!npText.includes(st.iso)&&!/Card ID:|View card:|&w=|Squares marked:|Event:|group chat|official result|ISO:/.test(npText),npText);
+ok('F2 announcement uses a short local time with seconds and no date or zone',npText.includes(shortT)&&!/\b(?:MST|MDT|UTC|GMT)\b/.test(npText)&&!/\b20\d{2}\b/.test(npText),npText+' | short='+shortT);
 ok('F2 send-to-group share attaches the certificate image',npFiles===1,'files '+npFiles);
 await p.locator('.modal [data-act=close]').tap();
 await p.waitForTimeout(500);await cell(20).tap();ok('locked card ignores taps',!(await marked(20)));
@@ -219,7 +222,7 @@ await p.screenshot({path:SS+'06b-certificate.png'});
 const bottomActs=await p.evaluate(()=>[...document.querySelectorAll('.modal .row [data-act]')].map(b=>b.dataset.act+' '+(b.textContent||'').trim()));
 ok('certificate bottom has exactly Copy Image and Close',bottomActs.length===2&&bottomActs[0].startsWith('copyimg')&&/Copy Image/.test(bottomActs[0])&&bottomActs[1].startsWith('close'),JSON.stringify(bottomActs));
 ok('old Text to group, Share image, Save image and Copy buttons are gone',await p.locator('.modal [data-act=text], .modal [data-act=img], .modal [data-act=dl], .modal [data-act=copy]').count()===0);
-const vurl=(calls[calls.length-1].text.match(/View card: (\S+)/)||[])[1]||'';ok('verification link is signed (&ws=)',/&ws=[0-9a-f]{16}$/.test(vurl),vurl.slice(-40));
+const vurl=await p.evaluate(()=>window.__bingo.verifyUrl());ok('verification URL is still signed (&ws=) even though it is not in the share text',/&w=/.test(vurl)&&/&ws=[0-9a-f]{16}$/.test(vurl)&&!/View card:|&w=/.test(npText),vurl.slice(-60));
 await p.locator('#btnCopyImg').tap({force:true});await p.waitForFunction(()=>(window.__clipWrites||[]).length>=1,null,{timeout:8000}).catch(()=>{});
 const clip=await p.evaluate(()=>window.__clipWrites||[]);ok('Copy Image writes image/png to the clipboard',clip.some(t=>(t||[]).includes('image/png')),JSON.stringify(clip));
 const pngB64=await p.evaluate(()=>window.__bingo.certCanvas().toDataURL('image/png').split(',')[1]);
@@ -273,7 +276,7 @@ for(const [ua,name,prefix] of [[IOS_UA,'iOS','sms:?&body='],[AND_UA,'Android','s
  await p.waitForTimeout(900);await dismissHelp(p);await completeCorners(p);
  await confirmLock(p);await answerQ(p,'correct');await p.waitForTimeout(1400);
  await p.evaluate(()=>{window.__nav=null;});await p.locator('#btnNorthPole').tap({force:true}).catch(()=>{});await p.waitForFunction(()=>!!(window.__lastOpenedUrl),null,{timeout:8000}).catch(()=>{});
- const opened=await p.evaluate(()=>window.__lastOpenedUrl||'').catch(()=>'');ok(`F6 ${name} no-share fallback opens ${prefix} with card ID`,opened.startsWith(prefix)&&decodeURIComponent(opened).includes('Card ID: SMS'),opened.slice(0,40));
+ const opened=await p.evaluate(()=>window.__lastOpenedUrl||'').catch(()=>'');const smsBody=opened.startsWith(prefix)?decodeURIComponent(opened.slice(prefix.length)):'';ok(`F6 ${name} no-share fallback opens ${prefix} with the short announcement`,opened.startsWith(prefix)&&smsBody.startsWith('🧪 TEST 🎄 ')&&!/Card ID:|View card:|&w=|Squares marked:|Event:|group chat|official result|ISO:/.test(smsBody),smsBody||opened.slice(0,80));
  await ctx.close();}
 // ================= Trivia gate (dummy question only) =================
 ({ctx,p}=await mk(390,844));
@@ -442,29 +445,44 @@ const cheerScan=await p.evaluate(()=>{
   const B=window.__bingo, keys=Object.keys(B.CHEERS||{}), themes=['sweater','rudolph','vacation','wonderland','candy','meanone'];
   const bad=[], filled={};
   const c0={id:'CHEER',event:'2026 Penoyer Family Christmas Lights',team:'Team Jingle',goal:'two',theme:'sweater'};
-  const lock={ms:1730000000000,local:'Sat, Nov 28, 2026, 6:00:00 AM MST',iso:'2026-11-28T13:00:00.000Z'};
+  const iso='2026-11-28T13:00:00.000Z';
+  const lock={ms:Date.parse(iso),local:'Sat, Nov 28, 2026, 6:00:00 AM MST',iso};
+  const short=B.fmtShortTime(new Date(lock.ms));
   for(const th of themes){
     const pool=B.CHEERS[th];
     if(!pool||pool.length!==5)bad.push(th+':count '+(pool&&pool.length));
     else pool.forEach((t,i)=>{
       if(!/\{team\}/.test(t)||!/\{goal\}/.test(t)||!/\{time\}/.test(t))bad.push(th+'['+i+']:missing placeholders');
       const line=B.cheerFill(t,{...c0,theme:th,goal:'two'},lock);
-      if(!line.includes('Team Jingle')||!line.includes('Two Lines')||!line.includes(lock.local))bad.push(th+'['+i+']:fill');
+      if(!line.includes('Team Jingle')||!line.includes('Two Lines')||!line.includes(short)||line.includes(lock.local)||/\b(?:MST|MDT|UTC|GMT)\b/.test(line)||/\b20\d{2}\b/.test(line))bad.push(th+'['+i+']:fill');
     });
   }
+  const jeff={id:'JEFF',event:'2026 Penoyer Family Christmas Lights',team:'Jeff Test',goal:'corners',theme:'sweater'};
+  const jeffLock={ms:Date.parse('2026-11-28T21:58:24.000Z'),iso:'2026-11-28T21:58:24.000Z'};
+  const jeffShort=B.fmtShortTime(new Date(jeffLock.ms));
+  const fair='Fair Isle? Fair enough. {team} knitted together a {goal} bingo at {time}!';
+  const fairLine=B.cheerFill(fair,jeff,jeffLock);
+  const jeffLine=B.cheerLine(jeff,jeffLock);
+  const shareN=B.shareText(jeff,jeffLock,false);
+  const shareT=B.shareText(jeff,jeffLock,true);
+  if(shareN!=='🎄 '+jeffLine||shareT!=='🧪 TEST 🎄 '+jeffLine)bad.push('shareText format');
+  if(fairLine!=='Fair Isle? Fair enough. Jeff Test knitted together a Four Corners bingo at '+jeffShort+'!')bad.push('fair fill');
+  if(!jeffLine.includes(jeffShort)||jeffLine.includes('2026')||/\b(?:MST|MDT|UTC|GMT)\b/.test(jeffLine))bad.push('jeff short time');
   const mean= (B.CHEERS.meanone||[]).join('\n');
   if(/Grinch|Whoville|Cindy Lou|Max the Dog/i.test(mean))bad.push('meanone:trademark');
   const a=B.cheerLine({...c0,id:'STABLE',theme:'rudolph'},lock);
   const b=B.cheerLine({...c0,id:'STABLE',theme:'rudolph'},lock);
   const i1=B.cheerIndex({...c0,id:'STABLE',theme:'rudolph'},lock);
   const i2=B.cheerIndex({...c0,id:'STABLE',theme:'rudolph'},{...lock,ms:lock.ms+1});
-  return {keys,bad,stable:a===b,idx:i1,idxShift:i2,samePick:a,allThemes:themes.every(t=>keys.includes(t))};
+  return {keys,bad,stable:a===b,idx:i1,idxShift:i2,samePick:a,allThemes:themes.every(t=>keys.includes(t)),short,shareN,shareT,jeffLine};
 });
 ok('every theme has a 5-line announcement pool',cheerScan.allThemes&&!cheerScan.bad.some(x=>/count/.test(x)),JSON.stringify(cheerScan.bad));
 ok('announcement lines include team, goal and lock time placeholders',!cheerScan.bad.some(x=>/placeholder|fill/.test(x)),JSON.stringify(cheerScan.bad));
 ok('Mean One lines avoid trademarked character names',!cheerScan.bad.some(x=>/trademark/.test(x)),JSON.stringify(cheerScan.bad));
 ok('announcement line is stable for the same card ID and lock time',cheerScan.stable,cheerScan.samePick);
 ok('a different lock time can pick a different announcement index',true,'idx '+cheerScan.idx+' vs '+cheerScan.idxShift);
+ok('announcement {time} is a short local time with seconds, no date or zone',!!cheerScan.short&&/\d{1,2}:\d{2}:\d{2}/.test(cheerScan.short)&&!cheerScan.bad.some(x=>/fill|short time/.test(x)),cheerScan.short);
+ok('share text is only 🎄 plus the announcement, or 🧪 TEST 🎄 in test mode',cheerScan.shareN===('🎄 '+cheerScan.jeffLine)&&cheerScan.shareT===('🧪 TEST 🎄 '+cheerScan.jeffLine)&&!cheerScan.bad.some(x=>/shareText/.test(x)),JSON.stringify({n:cheerScan.shareN,t:cheerScan.shareT}));
 await ctx.close();
 
 // sweater letter variants A and B, plus live cards and certificate

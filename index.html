@@ -617,12 +617,15 @@ var CHEERS={
 function familyEvent(raw){var s=String(raw||'').trim()||'2026 Penoyer Family';s=s.replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family';return s+' Christmas Lights'}
 function familyInput(event){return String(event||'').trim().replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family'}
 function cardBanner(c){var s=String((c&&c.event)||'2026 Penoyer Family Christmas Lights').trim();if(!/christmas lights/i.test(s))s+=' Christmas Lights';return '🎄 '+s+' 🎄'}
-function cheerFill(tmpl,c,locked){return tmpl.replace(/\{team\}/g,(c&&c.team)||'This team').replace(/\{goal\}/g,(GOALS[c&&c.goal]||GOALS.line).name).replace(/\{time\}/g,(locked&&locked.local)||'')}
+function fmtShortTime(d){try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'}).format(d)}catch(e){var h=d.getHours(),ap=h>=12?'PM':'AM';h=h%12||12;function z(n){return (n<10?'0':'')+n}return h+':'+z(d.getMinutes())+':'+z(d.getSeconds())+' '+ap}}
+function cheerTime(locked){if(!locked)return '';var d=locked.ms!=null?new Date(+locked.ms):locked.iso?new Date(locked.iso):null;return (d&&!isNaN(+d))?fmtShortTime(d):''}
+function cheerFill(tmpl,c,locked){return tmpl.replace(/\{team\}/g,(c&&c.team)||'This team').replace(/\{goal\}/g,(GOALS[c&&c.goal]||GOALS.line).name).replace(/\{time\}/g,cheerTime(locked))}
 function cheerIndex(c,locked){var th=(c&&(S&&S.theme||c.theme))||'sweater',pool=CHEERS[th]||CHEERS.sweater;return hashStr(((c&&c.id)||'')+'|'+(locked&&locked.ms||0)+'|cheer')%pool.length}
 function cheerLine(c,locked){c=c||C;locked=locked||(S&&S.locked);var th=(S&&S.theme)||(c&&c.theme)||'sweater',pool=CHEERS[th]||CHEERS.sweater;return cheerFill(pool[cheerIndex(c,locked)],c,locked)}
 function claimFooter(){return 'Send this certificate to the group chat to claim it.\nThe official result is the lock-in time on this certificate.\nIf two teams tie, the first certificate image posted in the group chat wins.'}
 
-function certText(){var n=S.marks.filter(Boolean).length;return (qTestMode()?'🧪 TEST MODE — not an official finish.\n\n':'')+cheerLine()+'\n\n'+claimFooter()+'\n\nEvent: '+C.event+'\nGoal: '+GOALS[C.goal].name+'\nLocked in: '+S.locked.local+'\n(ISO: '+S.locked.iso+')\nCard ID: '+C.id+'\nSquares marked: '+n+'/25'+(tamper.length?'\n⚠️ WARNING: this card link was modified':'')}
+function shareText(c,locked,test){return (test?'🧪 TEST 🎄 ':'🎄 ')+cheerLine(c,locked)}
+function certText(){return shareText(C,S&&S.locked,qTestMode())}
 function verifyUrl(){var w=marksToStr(S.marks)+'.'+S.locked.ms,p=C.raw||encodeCard(C);return baseUrl()+'#'+cardFrag(C)+'&w='+w+'&ws='+sig('w|'+p+'|'+w)}
 function showCert(fresh){if(!S.locked)return;hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});var mini='';for(var i=0;i<25;i++)mini+='<i class="'+(S.marks[i]?'m':'')+'"></i>';
  var np=(fresh&&!verifyMode)?'<div class="northpole"><div class="npt">📲 Send it to the group chat</div><div>To claim this bingo, send the certificate now. Official result = the lock-in time. A tie goes to the first certificate image posted in the group chat.</div><button class="btn big pulse" data-act="send" id="btnNorthPole">📲 Send certificate to group chat</button></div>':'';
@@ -637,8 +640,7 @@ function isIOS(){var u=navigator.userAgent||'';return /iPad|iPhone|iPod/.test(u)
 function smsHref(body){return (isIOS()?'sms:?&body=':'sms:?body=')+encodeURIComponent(body)}
 function openUrl(u){window.__lastOpenedUrl=u;location.href=u}
 function certFileName(){return 'bingo-claim-'+C.id+'.png'}
-function certTextAndUrl(){return certText()+'\n\nView card: '+verifyUrl()}
-function sendCertToGroup(){var body=certTextAndUrl();certCanvas().toBlob(async function(blob){var f=new File([blob],certFileName(),{type:'image/png'});
+function sendCertToGroup(){var body=certText();certCanvas().toBlob(async function(blob){var f=new File([blob],certFileName(),{type:'image/png'});
  if(navigator.share){var data={title:'Bingo claimed — send to the group chat',text:body};try{if(navigator.canShare&&navigator.canShare({files:[f]}))data.files=[f]}catch(e){}
   try{await navigator.share(data);return}catch(e){if(e&&e.name==='AbortError')return}}
  openUrl(smsHref(body));toast('Opened a text message with the announcement. Use Copy Image if you also want to paste the certificate.',3200)},'image/png')}
@@ -793,7 +795,7 @@ window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard
   return {n:bank.length,test:qTestMode(),attempt:k,start:C&&C.q,idx:idx,wrapped:k>=n,label:lab}},
  get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qAttempt(){return S&&S.qAttempt},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
- simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup};
+ simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,cheerTime:cheerTime,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup};
 })();
 </script>
 </body>
