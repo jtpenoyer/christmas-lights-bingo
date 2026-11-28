@@ -33,6 +33,7 @@ await p.selectOption('#gGoal','two');await p.fill('#gCode','rudolph42');
 await p.tap('#gGen');await p.waitForTimeout(600);
 await p.evaluate(()=>{window.__copied=[];navigator.clipboard.writeText=async t=>{window.__copied.push(t)}});await p.locator('[data-gact=copy]').first().tap();await p.waitForTimeout(200);
 ok('P1 copied card link points at GitHub Pages',(await p.evaluate(()=>window.__copied[0]||'')).startsWith('https://jtpenoyer.github.io/christmas-lights-bingo/#c='));
+ok('TM copied link is not a test-mode link',!(await p.evaluate(()=>window.__copied[0]||'')).includes('qtest'));
 ok('generator makes 4 cards',await p.locator('.cardrow').count()===4);
 ok('F7 no per-card QR warnings for default list',await p.locator('.cardrow .qrwarn').count()===0);
 await p.screenshot({path:SS+'02-generator-cards.png'});
@@ -60,6 +61,36 @@ ok('T question index is encoded in the signed payload',await p.evaluate(u=>{cons
 
 await p.locator('[data-gact=qr]').first().tap();await p.waitForTimeout(300);await p.screenshot({path:SS+'03-generator-qr.png'});
 await p.locator('.modal [data-act=close]').tap();
+ok('TM linkFor / QR source URLs never include qtest=1',await p.evaluate(()=>{const G=JSON.parse(localStorage.getItem('xlb:gen'));return G.cards.every(c=>{const u=window.__bingo.linkFor(c);return typeof u==='string'&&u.length>0&&!/qtest=1/.test(u)})}));
+ok('TM each generated card has an Open in test mode button',await p.locator('[data-gact=opentest]').count()===4);
+ok('TM test-mode button is clearly labeled',/Open in test mode/.test(await p.locator('[data-gact=opentest]').first().textContent()));
+await p.evaluate(()=>{window.__shares=[];if(!navigator.share)navigator.share=async d=>{window.__shares.push(d)};else{const orig=navigator.share.bind(navigator);navigator.share=async d=>{window.__shares.push(d);try{await orig(d)}catch(e){if(e&&e.name!=='AbortError')throw e}}}});
+await p.locator('[data-gact=share]').first().tap();await p.waitForTimeout(200);
+await p.locator('#gShareAll').tap();await p.waitForTimeout(200);
+const dist=await p.evaluate(()=>({copied:window.__copied||[],shares:(window.__shares||[]).map(d=>((d&&(d.url||'')+' '+(d.text||''))||''))}));
+ok('TM Share / Copy / Share all never include qtest=1',[...dist.copied,...dist.shares].length>=1&&[...dist.copied,...dist.shares].every(t=>!/qtest=1/.test(t)),JSON.stringify({copied:dist.copied.length,shares:dist.shares.length}));
+await p.locator('#cardsPanel').scrollIntoViewIfNeeded();
+await p.screenshot({path:SS+'29-generator-test-mode-link.png'});
+// storage isolation: play in test mode, then open the real card
+await p.locator('[data-gact=opentest]').first().tap();await p.waitForTimeout(700);await dismissHelp(p);
+ok('TM Open in test mode adds qtest=1 to the hash',/qtest=1/.test(await p.evaluate(()=>location.hash)));
+ok('TM TEST MODE badge is visible on the card',await p.locator('#testBanner').isVisible()&&/TEST MODE/.test(await p.locator('#testBanner').textContent()));
+const testId=await p.evaluate(()=>window.__bingo.card.id);
+const testKey=await p.evaluate(()=>window.__bingo.stateKey());
+ok('TM test mode uses a separate localStorage key',testKey===('xlb:card:'+testId+':test'),testKey);
+await p.locator('#grid .cell[data-i="0"]').tap({force:true});await p.waitForTimeout(300);
+ok('TM square marked in test mode',await p.locator('#grid .cell[data-i="0"]').evaluate(e=>e.classList.contains('marked')));
+const realUrl=await p.evaluate(()=>location.href.replace(/&qtest=1/g,'').replace(/#qtest=1/g,''));
+await p.goto(realUrl);await p.waitForTimeout(700);await dismissHelp(p);
+ok('TM real card has no TEST MODE badge',await p.locator('#testBanner').isHidden());
+ok('TM real card does not carry test-mode marks',!(await p.locator('#grid .cell[data-i="0"]').evaluate(e=>e.classList.contains('marked'))));
+ok('TM real card uses the unsuffixed storage key',await p.evaluate(()=>window.__bingo.stateKey())===('xlb:card:'+testId));
+const keys=await p.evaluate(id=>({test:JSON.parse(localStorage.getItem('xlb:card:'+id+':test')||'null'),real:JSON.parse(localStorage.getItem('xlb:card:'+id)||'null')}),testId);
+ok('TM test marks are stored only under the :test key',!!(keys.test&&keys.test.marks&&keys.test.marks[0])&&!(keys.real&&keys.real.marks&&keys.real.marks[0]));
+const testUrl=realUrl+(realUrl.includes('?')||realUrl.includes('#')?'&':'#')+'qtest=1';
+await p.goto(testUrl.replace('&qtest=1&qtest=1','&qtest=1'));await p.waitForTimeout(700);await dismissHelp(p);
+ok('TM reopening test mode restores test marks, not a blank card',await p.locator('#grid .cell[data-i="0"]').evaluate(e=>e.classList.contains('marked')));
+await p.goto(BASE);await p.waitForTimeout(500);
 // F7 custom long list
 const custom=Array.from({length:40},(_,i)=>`🎄 Custom neighborhood sighting number ${i} with extra words`).join('\n');
 await p.fill('#gItems',custom);await p.waitForTimeout(200);
@@ -126,6 +157,7 @@ await answerQ(p,'correct');await p.waitForTimeout(1400);
 
 const st=await p.evaluate(()=>window.__bingo.state.locked);ok('lock-in timestamp saved',!!(st&&st.iso&&st.local),st&&(st.local+' | '+st.iso));
 ok('certificate shown',await p.locator('.cert').count()===1);
+ok('TM certificate shows a TEST MODE badge',await p.locator('.testbadge').isVisible());
 ok('F5 toast hidden when certificate shows',await p.locator('#toast').isHidden());
 ok('F2 "Text the North Pole!" prompt shown right after lock-in',await p.locator('#btnNorthPole').isVisible());
 await p.screenshot({path:SS+'06-certificate-north-pole-prompt.png'});
