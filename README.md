@@ -36,3 +36,5 @@ When a team confirms lock-in, they get a 15-second multiple-choice Christmas tri
 Tests and screenshots use dummy questions (`TEST 1`, `TEST 2`, …) via `&qtest=1` so the real bank is not shown in QA.
 
 The generator has an **🧪 Open in test mode** button on each card (for the organizer only). It opens the dummy question and stores marks separately so it will not change the real card. Share, Copy, QR, and Share all still send the real link.
+
+Card themes include a tileable pixel-knit Ugly Sweater, photo backgrounds for Rudolph (glowing nose) and Griswold Vacation (a house covered in white lights), plus **Mean One** — original lime-fur and Santa-suit textures, without any character likeness.

@@ -28,6 +28,7 @@ let {ctx,p}=await mk(390,844);
 await p.goto(BASE);await p.waitForTimeout(500);
 ok('P1 generator default link address is the GitHub Pages URL',(await p.inputValue('#gBase'))==='https://jtpenoyer.github.io/christmas-lights-bingo/');
 ok('F7 no QR/length warning with default list',await p.locator('#gItemWarn').isHidden());
+ok('theme picker includes Mean One plus the original character themes',await p.evaluate(()=>{const t=[...document.querySelectorAll('#gTheme option')].map(o=>o.textContent+' '+o.value);return t.some(x=>/Mean One/.test(x)&&/meanone/.test(x))&&t.some(x=>/Ugly Sweater/.test(x))&&t.some(x=>/Rudolph/.test(x))&&t.some(x=>/Griswold Vacation/.test(x))}));
 await p.screenshot({path:SS+'01-generator-iphone.png'});
 await p.fill('#gTeams','The Penoyers\nSleigh Riders\nJingle Jammers\nTeam Griswold');
 await p.selectOption('#gGoal','two');await p.fill('#gCode','rudolph42');
@@ -128,7 +129,7 @@ const vps=[['iphone-portrait',390,844],['iphone-landscape',844,390],['iphone-lan
 // three cards that together contain every default item, plus the 24 longest
 const allFrags=await (async()=>{({ctx,p}=await mk(390,844));await p.goto(BASE);const f=await p.evaluate(()=>{const D=window.__bingo.DEFAULT_ITEMS,out=[];const mkc=(items,id)=>window.__bingo.cardFrag({id,event:'Christmas Lights Bingo 2026',team:'The Penoyers',goal:'line',theme:'sweater',free:true,items,ct:Date.now()});
  for(let k=0;k<3;k++){const it=D.slice(k*24,k*24+24);while(it.length<24)it.push(D[it.length]);out.push(mkc(it,'ALL'+k))}out.push(mkc(D.slice().sort((a,b)=>b.length-a.length).slice(0,24),'LONGX'));return out});await ctx.close();return f})();
-for(const th of ['sweater','vacation']){
+for(const th of ['sweater','vacation','rudolph','meanone']){
 for(const [n,w,h] of vps){({ctx,p}=await mk(w,h));let worst=99,bad=[];
  for(const fr of (th==='sweater'?allFrags:[links[0].split('#')[1],allFrags[3]])){
   await p.goto(BASE+'#'+fr);await p.waitForTimeout(450);
@@ -387,12 +388,27 @@ ok('T generator warns when there are more cards than questions',await p.locator(
 await ctx.close();
 
 // ================= theme screenshots =================
-for(const [th,f] of [['vacation','10-card-midgame-griswold-vacation.png'],['rudolph','11-card-midgame-rudolph.png'],['wonderland','12-card-midgame-winter-wonderland.png'],['candy','13-card-midgame-candy-cane.png']]){
+for(const [th,f] of [['vacation','10-card-midgame-griswold-vacation.png'],['rudolph','11-card-midgame-rudolph.png'],['wonderland','12-card-midgame-winter-wonderland.png'],['candy','13-card-midgame-candy-cane.png'],['meanone','34-card-midgame-mean-one.png']]){
  ({ctx,p}=await mk(390,844));await p.goto(links[1]);await p.waitForTimeout(500);await dismissHelp(p);
- await p.locator('#btnMenu').tap();await p.locator(`[data-act="th:${th}"]`).tap();await p.locator('.modal [data-act=close]').tap();
+ await p.locator('#btnMenu').tap();
+ ok('theme picker on the card includes '+th,await p.locator(`[data-act="th:${th}"]`).count()===1);
+ await p.locator(`[data-act="th:${th}"]`).tap();await p.locator('.modal [data-act=close]').tap();
  for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
  await p.waitForTimeout(400);await p.screenshot({path:SS+f});
  await p.reload();await p.waitForTimeout(500);ok(`theme ${th} persists after reload`,await p.evaluate(()=>document.body.dataset.theme)===th);
+ await ctx.close();}
+
+// dedicated phone-portrait shots of the four character themes, always in test mode
+for(const [th,f] of [['sweater','30-theme-ugly-sweater-portrait.png'],['meanone','31-theme-mean-one-portrait.png'],['rudolph','32-theme-rudolph-portrait.png'],['vacation','33-theme-griswold-vacation-portrait.png']]){
+ ({ctx,p}=await mk(390,844));
+ await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+ await p.evaluate(th=>{const s=window.__bingo.state;s.theme=th;s.seenHelp=true;window.__bingo.layoutCard();document.body.dataset.theme=th;document.querySelectorAll('.modal').forEach(m=>m.remove())},th);
+ // setTheme also rebuilds lights; call it if exposed — otherwise toggling data-theme is enough for CSS
+ await p.evaluate(th=>{if(window.__bingo.setTheme)window.__bingo.setTheme(th);else document.body.dataset.theme=th},th);
+ for(const i of [0,6,8,13,17,21,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap({force:true});await p.waitForTimeout(200)}
+ await p.waitForTimeout(300);
+ ok('portrait '+th+' still uses test mode',/qtest=1/.test(await p.evaluate(()=>location.hash))&&await p.locator('#testBanner').isVisible());
+ await p.screenshot({path:SS+f});
  await ctx.close();}
 ({ctx,p}=await mk(740,300));await p.goto(links[2]);await p.waitForTimeout(500);await dismissHelp(p);for(const i of [1,5,9,12,16]){await p.locator(`#grid .cell[data-i="${i}"]`).tap();await p.waitForTimeout(480)}
 await p.waitForTimeout(2000);await p.screenshot({path:SS+'14-card-android-landscape-740x300.png'});await p.locator('#btnMenu').tap();await p.waitForTimeout(200);await p.screenshot({path:SS+'15-theme-picker.png'});await ctx.close();
