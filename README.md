@@ -29,3 +29,8 @@ Tests: /workspace/bingo-test/e2e.js (Playwright). Results: test-results.txt. Scr
 https://jtpenoyer.github.io/christmas-lights-bingo/
 
 Tests: serve this folder on http://localhost:8765 (python3 -m http.server 8765), then `cd tests && npm i && npx playwright install chromium && node e2e.js`.
+
+## Trivia lock-in (v3)
+When a team confirms lock-in, they get a 15-second multiple-choice Christmas trivia question. A correct answer records the finish time and opens the certificate. A wrong answer or a timeout plays a "Bah Humbug!" animation, unmarks the most recently marked square, and swaps in a new unused item (the link is re-signed so verification still works). The same question comes back next time, with already-wrong answers crossed off (a timeout does not eliminate an option). Each card in a batch gets a unique question. Closing the app during a question counts as a timeout; backgrounding continues the timer from a saved timestamp.
+
+Tests and screenshots use a dummy question via `&qtest=1` so the real bank is not shown in QA.

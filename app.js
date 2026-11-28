@@ -49,18 +49,34 @@ function sig(msg){return hmacHex(SIGN_KEY,msg).slice(0,16)}
 function orgKey(code){return sig('ock|'+String(code).trim().toLowerCase())}
 function orgHashK(id,key){return sig('oc|'+id+'|'+key).slice(0,10)}
 function orgHash(id,code){return orgHashK(id,orgKey(code))}
-function encodeCard(c){var o={v:1,id:c.id,e:c.event,t:c.team,g:c.goal,th:c.theme,f:c.free?1:0};if(c.ct)o.ct=c.ct;if(c.oh)o.oh=c.oh;
+function encodeCard(c){var o={v:1,id:c.id,e:c.event,t:c.team,g:c.goal,th:c.theme,f:c.free?1:0};if(c.ct)o.ct=c.ct;if(c.oh)o.oh=c.oh;if(c.q!=null&&c.q>=0)o.q=c.q|0;
  var idx=c.items.map(function(x){return DEFAULT_ITEMS.indexOf(x)});
  if(idx.every(function(i){return i>=0}))o.d=idx.map(function(i){return i.toString(36)}).join('.');else o.i=c.items.map(function(x,k){return idx[k]>=0?idx[k]:x});
  return b64e(JSON.stringify(o))}
 function decodeCard(s){var o=JSON.parse(b64d(s));var items=o.d!=null?o.d.split('.').map(function(x){return DEFAULT_ITEMS[parseInt(x,36)]}):(o.i||[]).map(function(x){return typeof x==='number'?DEFAULT_ITEMS[x]:x});
  if(!o.id||!items||items.length<24||items.some(function(x){return typeof x!=='string'}))throw new Error('bad card');
- return {id:o.id,event:o.e||'Christmas Lights Bingo',team:o.t||'Team',goal:GOALS[o.g]?o.g:'line',theme:THEMES[o.th]?o.th:'sweater',free:!!o.f,items:items,ct:o.ct||0,oh:o.oh||'',raw:s}}
+ return {id:o.id,event:o.e||'Christmas Lights Bingo',team:o.t||'Team',goal:GOALS[o.g]?o.g:'line',theme:THEMES[o.th]?o.th:'sweater',free:!!o.f,items:items,ct:o.ct||0,oh:o.oh||'',q:(o.q>=0?o.q|0:-1),raw:s}}
 function cardFrag(c){var p=c.raw||encodeCard(c);return 'c='+p+'&s='+sig('c|'+p)}
 function marksToStr(m){var n=0;for(var i=0;i<25;i++)if(m[i])n+=Math.pow(2,i);return n.toString(36)}
 function strToMarks(s){var n=parseInt(s,36)||0,m=[];for(var i=0;i<25;i++){m.push(Math.floor(n/Math.pow(2,i))%2==1)}return m}
 function baseUrl(){return location.href.split('#')[0]}
 function cardUrl(c,base){return (base||baseUrl())+'#'+cardFrag(c)}
+// ---------- trivia ----------
+var QBANK=(function(){try{var k='xlb-q-2026',raw=atob('__QBANK__'),o='';for(var i=0;i<raw.length;i++)o+=String.fromCharCode(raw.charCodeAt(i)^k.charCodeAt(i%k.length));return JSON.parse(o)}catch(e){return []}})();
+var TEST_Q={q:"TEST: What color is Rudolph's nose?",a:'Red',d:['Green','Blue','Gold']};
+var Q_SECS=15,qTimer=null,qPromptOpen=false;
+function qTestMode(){return /(?:^|[?#&])qtest=1(?:&|$)/.test(location.hash)||/(?:^|[?&])qtest=1(?:&|$)/.test(location.search)}
+function hashStr(s){var n=0;for(var i=0;i<s.length;i++)n=(n*33+s.charCodeAt(i))>>>0;return n}
+function qidFromId(id){return QBANK.length?hashStr(String(id))%QBANK.length:0}
+function assignQ(c){if(!(c.q>=0&&c.q<QBANK.length))c.q=qidFromId(c.id);return c}
+function getQ(c){if(qTestMode())return TEST_Q;var i=(c||C||{}).q;return (i>=0&&QBANK[i])?QBANK[i]:QBANK[0]||TEST_Q}
+function qOrder(c){var rng=mulberry(hashStr((c.id||'')+'|q|'+(c.q||0))),a=[0,1,2,3];for(var i=3;i>0;i--){var j=Math.floor(rng()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function qExtras(){return qTestMode()?'&qtest=1':''}
+function resignCard(){delete C.raw;try{history.replaceState(null,'',location.pathname+location.search+'#'+cardFrag(C)+qExtras())}catch(e){location.hash=cardFrag(C)+qExtras()}C.raw=encodeCard(C)}
+function cellToItem(i){if(C.free){if(i===12)return -1;return i>12?i-1:i}return i}
+function lastSwappable(){var ord=S.markOrder||[];for(var k=ord.length-1;k>=0;k--){var i=ord[k];if(S.marks[i]&&!(C.free&&i===12))return i}
+ for(var i=24;i>=0;i--)if(S.marks[i]&&!(C.free&&i===12))return i;return -1}
+function unusedItems(){var on={},pool=DEFAULT_ITEMS.slice();C.items.forEach(function(x){on[x]=1;if(DEFAULT_ITEMS.indexOf(x)<0)pool.push(x)});return pool.filter(function(x){return !on[x]})}
 // ---------- rng ----------
 function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function rid(n){var A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",a=new Uint32Array(n),s='';(window.crypto||{}).getRandomValues?crypto.getRandomValues(a):a.forEach(function(_,i){a[i]=Math.random()*1e9});for(var i=0;i<n;i++)s+=A[a[i]%A.length];return s}
@@ -90,13 +106,15 @@ function fmtLocal(d){try{return new Intl.DateTimeFormat(undefined,{weekday:'shor
 // =============== CARD ===============
 var C=null,S=null,verifyMode=false,lastTap={i:-1,t:0,wasMarked:false},promptOpen=false;
 function stateKey(){return 'xlb:card:'+C.id}
-function defaultState(){var m=[];for(var i=0;i<25;i++)m.push(false);if(C.free)m[12]=true;return {marks:m,locked:null,theme:null,seenHelp:false}}
+function defaultState(){var m=[];for(var i=0;i<25;i++)m.push(false);if(C.free)m[12]=true;return {marks:m,locked:null,theme:null,seenHelp:false,markOrder:[],items:null,qWrong:[],qStart:null,qClosed:false}}
 function save(){if(!verifyMode)lsSet(stateKey(),S)}
 function cellItems(){var it=C.items.slice(0,C.free?24:25);if(C.free)it.splice(12,0,null);return it}
 var tamper=[];
 function openCard(c,verify,problems){C=c;verifyMode=!!verify;tamper=problems||[];
  if(verify){S=defaultState();S.marks=strToMarks(verify.m);if(C.free)S.marks[12]=true;S.locked=verify.ts?{ms:+verify.ts,iso:new Date(+verify.ts).toISOString(),local:fmtLocal(new Date(+verify.ts))}:null}
- else{S=lsGet(stateKey(),null)||defaultState();if(!S.marks||S.marks.length!==25)S=defaultState();if(C.free)S.marks[12]=true}
+ else{S=lsGet(stateKey(),null)||defaultState();if(!S.marks||S.marks.length!==25)S=defaultState();if(C.free)S.marks[12]=true;if(!S.markOrder)S.markOrder=[];if(!S.qWrong)S.qWrong=[];
+  if(S.items&&S.items.length===C.items.length&&S.items.join('\0')!==C.items.join('\0')){C.items=S.items.slice();resignCard()}}
+ assignQ(C);
  document.title=C.team+' – '+C.event;
  show('card');setTheme(S.theme||C.theme);
  var g=GOALS[C.goal];
@@ -108,7 +126,8 @@ function openCard(c,verify,problems){C=c;verifyMode=!!verify;tamper=problems||[]
  its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
  $('#grid').innerHTML=gh;
  render();layoutCard();
- if(!verifyMode&&!S.seenHelp&&!S.locked){S.seenHelp=true;save();setTimeout(showHelp,350)}
+ if(!verifyMode&&!S.seenHelp&&!S.locked&&!S.qStart){S.seenHelp=true;save();setTimeout(showHelp,350)}
+ if(!verifyMode&&!S.locked&&S.qStart)setTimeout(resumeTrivia,400);
 }
 function goalResult(){return GOALS[C.goal].test(S.marks)}
 function render(){var win=goalResult(),ws={};(win||[]).forEach(function(i){ws[i]=1});
@@ -125,15 +144,42 @@ function onCellTap(e){var el=e.target.closest('.cell');if(!el||verifyMode)return
  if(S.locked){toast('🔒 This card is locked in. Tap 🏆 for the certificate.');return}
  if(C.free&&i===12){toast('⭐ Free space! Always marked.');lastTap={i:-1,t:0};return}
  var wasMarked=!!S.marks[i];
- if(!wasMarked){S.marks[i]=true;lastTap={i:i,t:now,wasMarked:false};if(navigator.vibrate)navigator.vibrate(18);commit(true);return}
- if(lastTap.i===i&&lastTap.wasMarked&&now-lastTap.t<450){S.marks[i]=false;lastTap={i:-1,t:0};if(navigator.vibrate)navigator.vibrate([10,40,10]);toast('↩️ Square un-marked');commit(false);return}
+ if(!wasMarked){S.marks[i]=true;if(S.markOrder)S.markOrder.push(i);lastTap={i:i,t:now,wasMarked:false};if(navigator.vibrate)navigator.vibrate(18);commit(true);return}
+ if(lastTap.i===i&&lastTap.wasMarked&&now-lastTap.t<450){S.marks[i]=false;if(S.markOrder)S.markOrder=S.markOrder.filter(function(x){return x!==i});lastTap={i:-1,t:0};if(navigator.vibrate)navigator.vibrate([10,40,10]);toast('↩️ Square un-marked');commit(false);return}
  lastTap={i:i,t:now,wasMarked:true};
  if(now-(onCellTap.hintT||0)>4000){onCellTap.hintT=now;setTimeout(function(){if(lastTap.i===i&&lastTap.t===now)toast('Double-tap a marked square to un-mark it')},460)}
 }
 function commit(added){var before=commit.wasWin;save();render();var win=!!goalResult();if(added&&win&&!before)setTimeout(lockPrompt,250);commit.wasWin=win}
 function lockPrompt(){if(promptOpen||S.locked||!goalResult())return;promptOpen=true;hideToast();var t=THEMES[S.theme||C.theme]||THEMES.sweater;
  modal('<div style="font-size:48px">🎅🎄🦌</div><h2>'+esc(t.bingo)+'</h2><p style="font-weight:700;font-size:17px">You completed <b>'+esc(GOALS[C.goal].name)+'</b>!<br>Lock in your card now to record your official finish time. Once locked, the card is frozen.</p><div class="row"><button class="btn big pulse" data-act="yes" style="font-size:19px">🔒 '+esc(t.yes)+'</button><button class="btn" data-act="no">🙅 '+esc(t.no)+'</button></div>',
- function(a,m){m.remove();promptOpen=false;if(a==='yes')lockIn();else toast('OK! Tap “Lock In” whenever you are ready.',2600)})}
+ function(a,m){m.remove();promptOpen=false;if(a==='yes')startTrivia();else toast('OK! Tap “Lock In” whenever you are ready.',2600)})}
+function clearQTimer(){if(qTimer){clearInterval(qTimer);qTimer=null}}
+function qElapsed(){return S&&S.qStart?Date.now()-S.qStart:0}
+function qLeft(){return Math.max(0,Q_SECS-qElapsed()/1000)}
+function sessionQ(on){try{if(on)sessionStorage.setItem('xlb:q:'+C.id,'1');else sessionStorage.removeItem('xlb:q:'+C.id)}catch(e){}}
+function hasSessionQ(){try{return sessionStorage.getItem('xlb:q:'+C.id)==='1'}catch(e){return false}}
+function startTrivia(){if(S.locked||!goalResult())return;S.qStart=Date.now();S.qClosed=false;save();sessionQ(true);showTrivia()}
+function resumeTrivia(){if(!S||S.locked||!S.qStart)return;var expired=qElapsed()>=Q_SECS*1000;if(S.qClosed||!hasSessionQ()||expired){failTrivia(expired?'time':'close');return}showTrivia()}
+function showTrivia(){if(S.locked||!goalResult())return;hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=true;qPromptOpen=true;
+ var Q=getQ(C),order=qOrder(C),wrong=S.qWrong||[],opts=order.map(function(src,pos){return {pos:pos,src:src,ok:src===0,text:src===0?Q.a:Q.d[src-1],elim:wrong.indexOf(pos)>=0}});
+ var btns=opts.map(function(o){return '<button type="button" class="qopt'+(o.elim?' elim':'')+'" data-act="ans:'+o.pos+'"'+(o.elim?' disabled':'')+(qTestMode()?' data-ok="'+(o.ok?1:0)+'"':'')+'>'+esc(o.text)+'</button>'}).join('');
+ var m=modal('<div class="quiz" id="quizBox"><div class="qhat">🎅 Christmas Trivia 🎄</div><div class="qtimer" id="qTimer" aria-live="polite">'+Math.ceil(qLeft())+'</div><p class="qprompt">Answer in 15 seconds to lock in your card!</p><h2 class="qtext" id="qText">'+esc(Q.q)+'</h2><div class="qopts" id="qOpts">'+btns+'</div></div>',
+  function(a,m,el){if(a.indexOf('ans:')===0){var pos=+a.slice(4),o=opts[pos];if(!o||o.elim)return;clearQTimer();if(o.ok){S.qStart=null;S.qClosed=false;sessionQ(false);save();m.remove();promptOpen=false;qPromptOpen=false;lockIn()}else{if(S.qWrong.indexOf(pos)<0)S.qWrong.push(pos);save();m.remove();promptOpen=false;qPromptOpen=false;failTrivia('wrong')}}});
+ m.querySelector('.box').classList.add('quizbox');
+ clearQTimer();qTimer=setInterval(function(){var left=qLeft(),el=$('#qTimer');if(el){el.textContent=Math.ceil(left);el.classList.toggle('hurry',left<=5)}if(left<=0){clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')}},100)}
+function failTrivia(why){clearQTimer();S.qStart=null;S.qClosed=false;sessionQ(false);save();hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;
+ var overlay=document.createElement('div');overlay.className='humbug';overlay.innerHTML='<div class="humbugcard"><div class="humbugttl">Bah Humbug!</div><div class="humbugsub">'+(why==='wrong'?'That was not the answer.':'Time is up!')+'</div></div>';document.body.appendChild(overlay);
+ setTimeout(function(){overlay.remove();applySwap(why)},1600)}
+function applySwap(why){var i=lastSwappable();if(i<0){toast('No square could be swapped.');commit.wasWin=false;render();return}
+ var oldTxt=cellItems()[i],ii=cellToItem(i),pool=unusedItems(),neu=null;
+ if(pool.length){var rng=mulberry((hashStr(C.id+'|swap|'+(S.markOrder?S.markOrder.length:0))+(Date.now()%997))>>>0);neu=pool[Math.floor(rng()*pool.length)];C.items[ii]=neu;S.items=C.items.slice();resignCard()}
+ S.marks[i]=false;if(S.markOrder)S.markOrder=S.markOrder.filter(function(x){return x!==i});save();
+ rebuildGrid();commit.wasWin=false;render();layoutCard();
+ var msg=neu?('↩️ That square changed to a new item: '+neu+(why==='wrong'?' One wrong answer is now crossed off.':'')):'↩️ That square was unmarked, but no unused items were left to swap in.';
+ toast(msg,4200)}
+function rebuildGrid(){var gh='',its=cellItems();
+ its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
+ $('#grid').innerHTML=gh}
 function lockIn(){if(S.locked||!goalResult())return;var d=new Date();S.locked={ms:d.getTime(),iso:d.toISOString(),local:fmtLocal(d),tz:(Intl.DateTimeFormat().resolvedOptions().timeZone||'')};save();render();confetti();setTimeout(function(){showCert(true)},900)}
 function certText(){var n=S.marks.filter(Boolean).length;return '🎄🏆 CHRISTMAS LIGHTS BINGO! 🏆🎄\n'+C.team+' locked in their card!\n\nEvent: '+C.event+'\nGoal: '+GOALS[C.goal].name+'\nLocked in: '+S.locked.local+'\n(ISO: '+S.locked.iso+')\nCard ID: '+C.id+'\nSquares marked: '+n+'/25'+(tamper.length?'\n⚠️ WARNING: this card link was modified':'')+'\n\nHo Ho Ho! 🎅'}
 function verifyUrl(){var w=marksToStr(S.marks)+'.'+S.locked.ms,p=C.raw||encodeCard(C);return baseUrl()+'#'+cardFrag(C)+'&w='+w+'&ws='+sig('w|'+p+'|'+w)}
@@ -167,7 +213,7 @@ function shareImage(download){var cv=certCanvas();cv.toBlob(async function(blob)
  if(!download&&navigator.canShare){var f=new File([blob],fn,{type:'image/png'});if(navigator.canShare({files:[f]})){try{await navigator.share({files:[f],text:certText(),title:'Christmas Lights Bingo Winner'});return}catch(e){if(e&&e.name==='AbortError')return}}}
  var u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);
  toast(download?'⬇️ Image saved':'Sharing images is not supported here, so the image was downloaded instead.',2800)},'image/png')}
-function showHelp(){var t=THEMES[S.theme||C.theme];modal('<div style="font-size:40px">🚗🎄✨</div><h2>How to Play</h2><div style="text-align:left;font-weight:600;font-size:16px;line-height:1.45"><p>👆 <b>Tap</b> a square when your car spots it.</p><p>👆👆 <b>Double-tap</b> a marked square to un-mark a mistake.</p><p>🎯 Goal: <b>'+esc(GOALS[C.goal].name)+'</b> ('+esc(GOALS[C.goal].desc)+').</p><p>🔒 When you hit the goal, <b>lock in</b> right away. Your finish time is recorded to the second.</p><p>💾 Your marks save automatically, so it is OK if the app closes. Just reopen the same link.</p></div><div class="row"><button class="btn big" data-act="ok">Let’s go! 🎅</button></div>',function(a,m){m.remove()}).dataset.soft=1}
+function showHelp(){var t=THEMES[S.theme||C.theme];modal('<div style="font-size:40px">🚗🎄✨</div><h2>How to Play</h2><div style="text-align:left;font-weight:600;font-size:16px;line-height:1.45"><p>👆 <b>Tap</b> a square when your car spots it.</p><p>👆👆 <b>Double-tap</b> a marked square to un-mark a mistake.</p><p>🎯 Goal: <b>'+esc(GOALS[C.goal].name)+'</b> ('+esc(GOALS[C.goal].desc)+').</p><p>🔒 When you hit the goal, <b>lock in</b> and answer a short Christmas trivia question (15 seconds — no looking it up!). Get it right and your finish time is recorded to the second. A wrong answer or a timeout swaps your most recent square for a new item.</p><p>💾 Your marks save automatically, so it is OK if the app closes. Just reopen the same link.</p></div><div class="row"><button class="btn big" data-act="ok">Let’s go! 🎅</button></div>',function(a,m){m.remove()}).dataset.soft=1}
 function showMenu(){var th='';THEME_KEYS.forEach(function(k){var cc=THEMES[k].cert;th+='<button data-act="th:'+k+'" class="'+((S.theme||C.theme)===k?'sel':'')+'" style="background:'+cc.bg+';color:'+(k==='wonderland'?'#0d3b66':'#fff')+'">'+THEMES[k].name+'</button>'});
  modal('<h2>🎨 Pick a Theme</h2><div class="themes">'+th+'</div><div class="row"><button class="btn" data-act="help">❓ How to play</button>'+(S.locked?(C.oh?'<button class="btn" data-act="orgreset">🔑 Organizer reset</button>':''):'<button class="btn" data-act="reset">🧹 Reset card</button>')+'<button class="btn big" data-act="close">Done</button></div><p class="hint" style="margin-top:10px">Card ID '+esc(C.id)+' · '+esc(C.team)+(S.locked?'<br>🔒 Locked cards can only be reset by the organizer'+(C.oh?' with the organizer code.':' (no organizer code was set for this card).'):'')+'</p>',
  function(a,m){if(a.indexOf('th:')===0){S.theme=a.slice(3);save();setTheme(S.theme);m.querySelectorAll('.themes button').forEach(function(b){b.classList.toggle('sel',b.dataset.act===a)})}
@@ -219,10 +265,14 @@ function itemCount(){var items=itemList(),n=items.length,need=$('#gFree').checke
  $('#gItemWarn').classList.toggle('hidden',!w.length);$('#gItemWarn').innerHTML=w.map(esc).join('<br>')}
 function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
  var teams=G.teams.split('\n').map(function(s){return s.trim()}).filter(Boolean);if(!teams.length){alert('Add at least one team / vehicle name.');return}
- var sigs={},cards=[];teams.forEach(function(team,ti){var c,tries=0;do{var rng=mulberry((Math.random()*4294967296)>>>0),a=items.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(rng()*(i+1)),tmp=a[i];a[i]=a[j];a[j]=tmp}
+ var sigs={},cards=[];var nq=QBANK.length,qix=[];for(var i=0;i<Math.max(nq,1);i++)qix.push(i);for(var i=qix.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),tmp=qix[i];qix[i]=qix[j];qix[j]=tmp}
+ var qWarn=teams.length>nq;
+ teams.forEach(function(team,ti){var c,tries=0;do{var rng=mulberry((Math.random()*4294967296)>>>0),a=items.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(rng()*(i+1)),tmp=a[i];a[i]=a[j];a[j]=tmp}
    var pick=a.slice(0,need),sig=pick.join('|');tries++}while(sigs[sig]&&tries<100);sigs[sig]=1;
-   var cid=rid(5);cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):''})});
- G.cards=cards;lsSet('xlb:gen',G);renderCards();setTimeout(function(){$('#cardsPanel').scrollIntoView({behavior:'smooth'})},50)}
+   var cid=rid(5);cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):'',q:nq?qix[ti%nq]:0})});
+ G.cards=cards;lsSet('xlb:gen',G);renderCards();
+ var qw=$('#qBatchWarn');if(qw){qw.classList.toggle('hidden',!qWarn);if(qWarn)qw.textContent='⚠️ You generated '+teams.length+' cards but there are only '+nq+' trivia questions, so some cards share a question. Generate fewer cards for one unique question each.';}
+ setTimeout(function(){$('#cardsPanel').scrollIntoView({behavior:'smooth'})},50)}
 function renderCards(){var p=$('#cardsPanel');if(!G.cards||!G.cards.length){p.classList.add('hidden');return}p.classList.remove('hidden');
  var h='',bad=0;G.cards.forEach(function(c,i){var qi=qrInfo(linkFor(c));if(!qi.ok)bad++;h+='<div class="cardrow"><div class="nm">'+esc(c.team)+'<small>Card '+esc(c.id)+' · '+esc(GOALS[c.goal].name)+' · '+esc(THEMES[c.theme].name)+(c.oh?' · 🔑':'')+'</small>'+(qi.ok?'':'<small class="qrwarn">⚠️ Link is '+qi.len+' characters: '+(qi.tooLong?'too long for a QR code':'QR may not scan')+'. Use Share or Link.</small>')+'</div><button class="btn big" data-gact="share" data-i="'+i+'">📤 Share</button><button class="btn" data-gact="copy" data-i="'+i+'">📋 Link</button><button class="btn" data-gact="qr" data-i="'+i+'">🔳 QR</button><button class="btn" data-gact="open" data-i="'+i+'">▶️ Open</button></div>'});
  $('#cardList').innerHTML=h;$('#qrWarnAll').classList.toggle('hidden',!bad);$('#qrWarnAll').textContent='⚠️ '+bad+' card link(s) are too long for a reliable QR code because of the custom item list. Share/Copy links still work; shorter items fix the QR.'}
@@ -260,13 +310,18 @@ document.addEventListener('DOMContentLoaded',function(){
  ['#gEvent','#gTeams','#gGoal','#gTheme','#gBase','#gItems'].forEach(function(s){$(s).addEventListener('change',function(){readGen();if(s==='#gTheme')setTheme(G.theme==='random'?'vacation':G.theme)})});
  $('#cardList').addEventListener('click',function(e){var b=e.target.closest('[data-gact]');if(b)genAction(b.dataset.gact,+b.dataset.i)});
  $('#gShareAll').addEventListener('click',shareAll);
- $('#gPreview').addEventListener('click',function(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need)return alert('Need '+need+' items');location.hash=cardFrag({ct:Date.now(),id:'DEMO'+rid(2),event:G.event,team:'Preview Team',goal:G.goal,theme:G.theme==='random'?'vacation':G.theme,free:G.free,items:items.slice(0,need)})});
+ $('#gPreview').addEventListener('click',function(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need)return alert('Need '+need+' items');location.hash=cardFrag({ct:Date.now(),id:'DEMO'+rid(2),event:G.event,team:'Preview Team',goal:G.goal,theme:G.theme==='random'?'vacation':G.theme,free:G.free,items:items.slice(0,need),q:QBANK.length?Math.floor(Math.random()*QBANK.length):0})});
  var rt;function relayout(){clearTimeout(rt);rt=setTimeout(function(){buildLights();layoutCard()},60)}
  addEventListener('resize',relayout);addEventListener('orientationchange',relayout);if(window.visualViewport)visualViewport.addEventListener('resize',relayout);
  addEventListener('hashchange',route);
  document.addEventListener('gesturestart',function(e){e.preventDefault()});
+ addEventListener('pagehide',function(){if(qPromptOpen&&S&&S.qStart&&!S.locked){save()}});
+ addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&qPromptOpen&&S&&S.qStart&&!S.locked)save()});
  iconize();route();
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(layoutCard);
 });
-window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard,GOALS:GOALS,encodeCard:encodeCard,cardFrag:cardFrag,sig:sig,hmacHex:hmacHex,smsHref:smsHref,orgHash:orgHash,orgKey:orgKey,qrInfo:qrInfo,DEFAULT_ITEMS:DEFAULT_ITEMS};
+window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard,GOALS:GOALS,encodeCard:encodeCard,cardFrag:cardFrag,sig:sig,hmacHex:hmacHex,smsHref:smsHref,orgHash:orgHash,orgKey:orgKey,qrInfo:qrInfo,DEFAULT_ITEMS:DEFAULT_ITEMS,
+ qCount:function(){return QBANK.length},get qIndex(){return C&&C.q},qTestMode:qTestMode,get qWrong(){return S&&S.qWrong},get qLeft(){return qLeft()},
+ startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
+ simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)}};
 })();
