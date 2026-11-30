@@ -21,7 +21,7 @@
     <div class="board-sub" id="lbSub">Teams in this event, ranked by how close they are to their goal.</div>
     <div class="board-flags" id="lbFlags"></div>
     <div class="board-actions">
-      <a class="btn" id="lbHome" href="index.html">🎁 Card generator</a>
+      <button class="btn" id="lbRefresh" type="button">🔄 Refresh</button>
       <button class="btn" id="lbTheme" type="button">🎨 Theme</button>
     </div>
     <details class="board-how">
@@ -33,7 +33,7 @@
     </details>
   </header>
   <div class="board-list" id="lbList" aria-live="polite"></div>
-  <div class="board-foot">Scores update every few seconds. Official ties still go to the first certificate posted in the group chat.</div>
+  <div class="board-foot"><span id="lbUpdated">Scores refresh once a minute.</span> Official ties still go to the first certificate posted in the group chat.</div>
 </div>
 <script>/*CONFIG*/</script>
 <script>/*BOARD*/</script>
@@ -65,7 +65,7 @@
     flags(provider,err);
     var box=$('#lbList');
     if(!rows||!rows.length){
-      box.innerHTML='<div class="board-empty">'+(err?'The board is temporarily unavailable.':'No teams have reported yet. Marks on a card will show up here automatically.')+'</div>';
+      box.innerHTML='<div class="board-empty">'+(err?'The board is temporarily unavailable.':'No teams have reported yet. Marks on a card show up here within a minute.')+'</div>';
       return;
     }
     box.innerHTML=rows.map(function(r){
@@ -81,7 +81,11 @@
         +'<div class="lb-marked">'+r.marked+' square'+(r.marked===1?'':'s')+' marked</div></div></article>';
     }).join('');
   }
-  B.subscribe(ev,test,render);
+  var lastLoad=0;
+  function stamp(err){lastLoad=Date.now();var u=$('#lbUpdated');if(u)u.textContent='Scores refresh once a minute'+(err?'.':' (last updated '+B.fmtClock(lastLoad,false)+').')}
+  var sub=B.subscribe(ev,test,function(rows,provider,err){render(rows,provider,err);stamp(err)});
+  $('#lbRefresh').addEventListener('click',function(){sub.refresh()});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&Date.now()-lastLoad>5000)sub.refresh()});
   $('#lbTheme').addEventListener('click',function(){
     var ths=['sweater','rudolph','vacation','wonderland','candy','meanone'];
     var names={sweater:'🧶 Ugly Sweater',rudolph:'🦌 Rudolph',vacation:'💡 Griswold Vacation',wonderland:'❄️ Winter Wonderland',candy:'🍭 Candy Cane Lane',meanone:'💚 Mean One'};
@@ -103,7 +107,6 @@
     el.innerHTML=h;
   }
   buildLights();addEventListener('resize',buildLights);
-  $('#lbHome').href=new URL('index.html',location.href).href;
 })();
 </script>
 </body>

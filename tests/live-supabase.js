@@ -2,15 +2,25 @@
    Not part of the default e2e suite (those force demo mode).
    Always uses &qtest=1 dummy questions.
    Requires BINGO_ADMIN_PW in the environment (or /tmp/bingo-admin.env).
-   The plaintext password must never be written to the repo, logs, or results. */
+   The plaintext password must never be written to the repo, logs, or results.
+   SAFETY: this script never calls wipe_all with the real password. It creates
+   its own uniquely named probe events (test-mode play only) and removes just
+   those with wipe_event at start, end and on failure. Rows of any other event,
+   including the official Penoyer event, are snapshotted before and after and
+   must be byte-for-byte unchanged. */
 const {chromium} = require('playwright');
 const fs = require('fs');
 const crypto = require('crypto');
 const cfg = require('../board-config.js');
 const BASE = 'http://localhost:8765/index.html';
-const EVENT_INPUT = '2026 Live Verify Family';
-const EVENT = '2026 Live Verify Family Christmas Lights';
-const EVENT_OTHER = '2026 Other Live Event Christmas Lights';
+const RUN = Date.now().toString(36).toUpperCase().slice(-6) + crypto.randomBytes(2).toString('hex').toUpperCase();
+const EVENT_INPUT = '2026 LiveProbe ' + RUN + ' Family';
+const EVENT = EVENT_INPUT + ' Christmas Lights';
+const EVENT_OTHER = '2026 LiveProbe ' + RUN + ' Other Christmas Lights';
+const LOCK_EVENT = '2026 LiveProbe ' + RUN + ' Lock Christmas Lights';
+const RATE_EVENT = '2026 LiveProbe ' + RUN + ' Rate Christmas Lights';
+const PROBE_EVENTS = [EVENT, EVENT_OTHER, LOCK_EVENT, RATE_EVENT];
+const PROTECTED_EVENT = '2026 Penoyer Family Christmas Lights';
 const TEAM_A = 'Live Alpha';
 const TEAM_B = 'Live Bravo';
 const results = [];
@@ -30,12 +40,13 @@ function loadAdminPw() {
   if (process.env.BINGO_ADMIN_PW) return process.env.BINGO_ADMIN_PW;
   try {
     const t = fs.readFileSync('/tmp/bingo-admin.env', 'utf8');
-    const m = t.match(/^BINGO_ADMIN_PW=(.*)$/m);
+    const m = t.match(/^(?:export\s+)?BINGO_ADMIN_PW=(.*)$/m);
     if (m) return m[1].replace(/^['"]|['"]$/g, '');
   } catch (e) {}
   return '';
 }
 const ADMIN = loadAdminPw();
+let BEFORE_SNAPSHOT = null;
 function mint() { return crypto.randomBytes(16).toString('hex'); }
 function secMs(n) { return Math.floor(Number(n) / 1000) * 1000; }
 async function rpc(name, body, preferMinimal) {
@@ -62,13 +73,13 @@ async function listBoard(test, event) {
   return JSON.parse(t);
 }
 async function listAll() {
-  const r = await fetch(restUrl('/rest/v1/board?select=card_id,event,team,test'), {headers: restHeaders});
+  const r = await fetch(restUrl('/rest/v1/board?select=card_id,event,event_key,team,goal,needed,marked,locked,lock_ms,updated_ms,theme,test,received_at&order=event.asc,card_id.asc,test.asc'), {headers: restHeaders});
   const t = await r.text();
   if (!r.ok) throw new Error('list all failed ' + r.status + ' ' + t);
   return JSON.parse(t);
 }
 async function waitRow(pred, label, timeout) {
-  const ms = timeout || 12000;
+  const ms = timeout || 30000; // fast taps can trip the 8-writes/10 s rate limit; the queue backs off and retries
   const start = Date.now();
   let last = [];
   while (Date.now() - start < ms) {
@@ -80,6 +91,16 @@ async function waitRow(pred, label, timeout) {
 }
 function rowFor(rows, team) {
   return (rows || []).find(r => r.team === team);
+}
+/* Everything on the board that is not one of this run's probe events. */
+function protectedSnapshot(all) {
+  return JSON.stringify((all || []).filter(r => PROBE_EVENTS.indexOf(r.event) < 0));
+}
+async function wipeProbeEvents(label) {
+  for (const ev of PROBE_EVENTS) {
+    const r = await rpc('wipe_event', {p_event: ev, p_pw: ADMIN});
+    if (label) ok(label + ': wipe_event removes probe event ' + ev, r.ok, 'status ' + r.status + ' ' + r.text.slice(0, 120));
+  }
 }
 /* report_card takes only payload + write token. Never send the password. */
 async function report(payload, wt) {
@@ -133,9 +154,13 @@ const tapCell = async (p, i) => {
   const badWipe = await rpc('wipe_all', {p_pw: 'not-the-password'});
   ok('wipe_all rejects a wrong password', !badWipe.ok && (badWipe.status === 401 || badWipe.status === 403), 'status ' + badWipe.status);
 
-  const wiped = await rpc('wipe_all', {p_pw: ADMIN});
-  ok('wipe_all with the real password succeeds at start', wiped.ok, 'status ' + wiped.status + ' ' + wiped.text.slice(0, 120));
-  ok('database is empty after wipe-all', (await listAll()).length === 0, 'n=' + (await listAll()).length);
+  // Snapshot every non-probe row (the official event included) before touching anything.
+  const before = await listAll();
+  BEFORE_SNAPSHOT = protectedSnapshot(before);
+  const protBefore = before.filter(r => r.event === PROTECTED_EVENT);
+  console.log('protected rows before:', protBefore.map(r => r.card_id + '/' + (r.test ? 'test' : 'live') + '/' + r.team).join(', ') || '(none)');
+  ok('no rows exist yet for this run\'s unique probe events', !before.some(r => PROBE_EVENTS.indexOf(r.event) >= 0));
+  await wipeProbeEvents('start');
 
   const b = await chromium.launch();
   const mk = async (w, h) => {
@@ -160,6 +185,10 @@ const tapCell = async (p, i) => {
   await gen.locator('#gPwGo').click();
   await gen.waitForTimeout(800);
   ok('live generator unlocks with the env password', await gen.locator('#gGen').isVisible());
+  ok('generator password is not stored in sessionStorage or localStorage', await gen.evaluate(pw => {
+    const dump = s => { let o = ''; for (let i = 0; i < s.length; i++) o += s.key(i) + '=' + s.getItem(s.key(i)) + '\n'; return o; };
+    return dump(sessionStorage).indexOf(pw) < 0 && dump(localStorage).indexOf(pw) < 0 && sessionStorage.getItem('xlb:genPw') == null;
+  }, ADMIN));
   await gen.fill('#gBase', 'http://localhost:8765/index.html');
   await gen.fill('#gEvent', EVENT_INPUT);
   await gen.fill('#gTeams', TEAM_A + '\n' + TEAM_B);
@@ -298,10 +327,10 @@ const tapCell = async (p, i) => {
 
   // Lock / monotonic rules on a dedicated event so earlier play reports
   // do not trip the per-card rate limit before the assertion can run.
-  const LOCK_EVENT = '2026 Lock Rules Family Christmas Lights';
-  const lockId = 'LOCK01', lockWt = mint(), lockWtT = mint();
+  const lockId = 'LOCK01', lockWt = mint(), lockWtT = mint(), monoWt = mint(), monoWtT = mint();
   const lockReg = await rpc('register_cards', {p_payload: {event: LOCK_EVENT, cards: [
-    {id: lockId, team: 'Lock Rules', goal: 'line', needed: 0, marked: 5, wt: lockWt, wtTest: lockWtT}
+    {id: lockId, team: 'Lock Rules', goal: 'line', needed: 0, marked: 5, wt: lockWt, wtTest: lockWtT},
+    {id: 'MONO01', team: 'Mono Rules', goal: 'line', needed: 3, marked: 2, wt: monoWt, wtTest: monoWtT}
   ]}, p_pw: ADMIN});
   ok('lock-rules event registered', lockReg.ok, 'status ' + lockReg.status);
   const lockMs = secMs(Date.now());
@@ -314,20 +343,47 @@ const tapCell = async (p, i) => {
     id: lockId, team: 'Lock Rules', event: LOCK_EVENT, goal: 'line', needed: 0, marked: 5,
     locked: false, lockMs: null, updatedMs: lockMs + 1000, theme: 'sweater', test: true
   }, lockWtT);
-  ok('a report cannot unlock a locked card', !unlockTry.ok && (unlockTry.status === 400 || unlockTry.status === 422), 'status ' + unlockTry.status + ' ' + unlockTry.text.slice(0, 160));
+  ok('a report cannot unlock a locked card (409)', !unlockTry.ok && unlockTry.status === 409, 'status ' + unlockTry.status + ' ' + unlockTry.text.slice(0, 160));
   const moveLock = await report({
     id: lockId, team: 'Lock Rules', event: LOCK_EVENT, goal: 'line', needed: 0, marked: 5,
     locked: true, lockMs: lockMs + 60000, updatedMs: lockMs + 2000, theme: 'sweater', test: true
   }, lockWtT);
-  ok('a report cannot change a lock time', !moveLock.ok && (moveLock.status === 400 || moveLock.status === 422), 'status ' + moveLock.status);
-  const backdated = await report({
-    id: lockId, team: 'Lock Rules', event: LOCK_EVENT, goal: 'line', needed: 0, marked: 5,
-    locked: true, lockMs, updatedMs: lockMs - 5000, theme: 'sweater', test: true
+  ok('a report cannot change a lock time (409)', !moveLock.ok && moveLock.status === 409, 'status ' + moveLock.status);
+  const hackTeam = await report({
+    id: lockId, team: 'Hacked Name', event: LOCK_EVENT, goal: 'line', needed: 0, marked: 5,
+    locked: true, lockMs, updatedMs: lockMs + 3000, theme: 'sweater', test: true
   }, lockWtT);
-  ok('a backdated updated_ms is rejected', !backdated.ok && (backdated.status === 400 || backdated.status === 422), 'status ' + backdated.status);
+  ok('after lock, a report cannot change the team name (409)', !hackTeam.ok && hackTeam.status === 409, 'status ' + hackTeam.status + ' ' + hackTeam.text.slice(0, 160));
+  const hackMarked = await report({
+    id: lockId, team: 'Lock Rules', event: LOCK_EVENT, goal: 'line', needed: 0, marked: 25,
+    locked: true, lockMs, updatedMs: lockMs + 4000, theme: 'sweater', test: true
+  }, lockWtT);
+  ok('after lock, a report cannot change the marked count (409)', !hackMarked.ok && hackMarked.status === 409, 'status ' + hackMarked.status);
+  const hackNeeded = await report({
+    id: lockId, team: 'Lock Rules', event: LOCK_EVENT, goal: 'line', needed: 3, marked: 5,
+    locked: true, lockMs, updatedMs: lockMs + 5000, theme: 'sweater', test: true
+  }, lockWtT);
+  ok('after lock, a report cannot change squares needed (409)', !hackNeeded.ok && hackNeeded.status === 409, 'status ' + hackNeeded.status);
+  const resend = await report({
+    id: lockId, team: 'Lock Rules', event: LOCK_EVENT, goal: 'line', needed: 0, marked: 5,
+    locked: true, lockMs, updatedMs: lockMs + 6000, theme: 'candy', test: true
+  }, lockWtT);
+  ok('an identical re-send of the locked state is accepted as a no-op (queue drains)', resend.ok && (resend.status === 204 || resend.status === 200), 'status ' + resend.status + ' ' + resend.text.slice(0, 160));
+  const monoNow = secMs(Date.now());
+  const monoOk = await report({
+    id: 'MONO01', team: 'Mono Rules', event: LOCK_EVENT, goal: 'line', needed: 2, marked: 3,
+    locked: false, updatedMs: monoNow, theme: 'sweater', test: true
+  }, monoWtT);
+  ok('unlocked card accepts a normal report', monoOk.ok, 'status ' + monoOk.status + ' ' + monoOk.text.slice(0, 160));
+  const backdated = await report({
+    id: 'MONO01', team: 'Mono Rules', event: LOCK_EVENT, goal: 'line', needed: 1, marked: 4,
+    locked: false, updatedMs: monoNow - 5000, theme: 'sweater', test: true
+  }, monoWtT);
+  ok('a backdated updated_ms is rejected on an unlocked card', !backdated.ok && (backdated.status === 400 || backdated.status === 422), 'status ' + backdated.status);
   const lockRows = await listBoard(true, LOCK_EVENT);
   const lockRow = lockRows.find(r => r.card_id === lockId);
   ok('rejected unlock/move/backdate did not change the stored lock', !!(lockRow && lockRow.locked === true && lockRow.lock_ms === lockMs), JSON.stringify(lockRow));
+  ok('locked row stays frozen: team, marked, needed, theme and updated_ms unchanged', !!(lockRow && lockRow.team === 'Lock Rules' && lockRow.marked === 5 && lockRow.needed === 0 && lockRow.theme === 'sweater' && lockRow.updated_ms === lockMs), JSON.stringify(lockRow));
 
   const evQ = encodeURIComponent(EVENT);
   const boardPage = await mk(390, 844);
@@ -378,7 +434,6 @@ const tapCell = async (p, i) => {
 
   // Rate limit on a dedicated event so register does not wipe A/B mid-test.
   const rateId = 'RATE01', rateWt = mint(), rateWtT = mint();
-  const RATE_EVENT = '2026 Rate Limit Family Christmas Lights';
   const rateReg2 = await rpc('register_cards', {p_payload: {event: RATE_EVENT, cards: [
     {id: rateId, team: 'Rate Limit', goal: 'line', needed: 5, marked: 1, wt: rateWt, wtTest: rateWtT}
   ]}, p_pw: ADMIN});
@@ -402,7 +457,7 @@ const tapCell = async (p, i) => {
   try {
     await gen.locator('#gEraseYes').waitFor({state: 'visible', timeout: 4000});
     const msg = await gen.locator('#gEraseMsg').innerText();
-    ok('regenerate confirm names the event and existing card count', /This will erase \d+ existing cards and leaderboard progress for 2026 Live Verify Family Christmas Lights/.test(msg), msg);
+    ok('regenerate confirm names the event and existing card count', msg.indexOf('existing cards and leaderboard progress for ' + EVENT) >= 0 && /This will erase \d+ existing cards/.test(msg), msg);
     await gen.locator('#gEraseYes').click();
   } catch (e) {
     ok('regenerate confirm names the event and existing card count', false, String(e && e.message || e));
@@ -418,14 +473,17 @@ const tapCell = async (p, i) => {
   const afterRegen = await listBoard(true);
   ok('previous card ids are gone after regenerate', !afterRegen.some(r => r.card_id === oldA.id), JSON.stringify(afterRegen));
 
-  // Cleanup: wipe everything so the project is left empty.
-  const wipeEnd = await rpc('wipe_all', {p_pw: ADMIN});
-  ok('wipe-all after the tests succeeds', wipeEnd.ok, 'status ' + wipeEnd.status);
+  // Cleanup: remove only this run's probe events. Never wipe_all.
+  await wipeProbeEvents('end');
   const leftover = await listAll();
-  ok('database is empty after final wipe-all', leftover.length === 0, 'n=' + leftover.length + ' ' + JSON.stringify(leftover).slice(0, 200));
+  ok('no probe-event rows remain after cleanup', !leftover.some(r => PROBE_EVENTS.indexOf(r.event) >= 0), JSON.stringify(leftover.filter(r => PROBE_EVENTS.indexOf(r.event) >= 0)).slice(0, 200));
+  ok('every non-probe row (official event included) is unchanged by the test run', protectedSnapshot(leftover) === BEFORE_SNAPSHOT, 'before=' + BEFORE_SNAPSHOT.length + ' after=' + protectedSnapshot(leftover).length);
+  const protAfter = leftover.filter(r => r.event === PROTECTED_EVENT);
+  console.log('protected rows after:', protAfter.map(r => r.card_id + '/' + (r.test ? 'test' : 'live') + '/' + r.team).join(', ') || '(none)');
 
   fs.writeFileSync('/tmp/live-supabase-ids.json', JSON.stringify({
-    event: EVENT, test: true, cleaned: leftover.length === 0
+    run: RUN, events: PROBE_EVENTS, test: true, cleaned: !leftover.some(r => PROBE_EVENTS.indexOf(r.event) >= 0),
+    protectedUnchanged: protectedSnapshot(leftover) === BEFORE_SNAPSHOT
   }));
 
   await genCtx.close();
@@ -445,12 +503,10 @@ const tapCell = async (p, i) => {
   console.error(e);
   results.push('FAIL uncaught ' + (e && e.stack || e));
   try {
-    if (ADMIN) {
-      await fetch(String(cfg.supabaseUrl).replace(/\/$/, '') + '/rest/v1/rpc/wipe_all', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', apikey: cfg.supabaseAnonKey, Authorization: 'Bearer ' + cfg.supabaseAnonKey},
-        body: JSON.stringify({p_pw: ADMIN})
-      });
+    if (ADMIN) await wipeProbeEvents('');
+    if (BEFORE_SNAPSHOT != null) {
+      const after = await listAll();
+      results.push((protectedSnapshot(after) === BEFORE_SNAPSHOT ? 'PASS ' : 'FAIL ') + 'after failure cleanup, non-probe rows are unchanged');
     }
   } catch (e2) {}
   fs.writeFileSync('/tmp/live-supabase-results.txt', results.join('\n') + '\n' + String(e && e.stack || e));

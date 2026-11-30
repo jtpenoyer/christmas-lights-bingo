@@ -29,6 +29,7 @@ var RATE_MAX=8;
 var RATE_WINDOW_MS=10000;
 var LOCK_MIN_MS=1577836800000; /* 2020-01-01 UTC */
 var LOCK_FUTURE_MS=3600000;
+var POLL_MS=60000; /* leaderboard refresh: once a minute (plus first load, manual refresh, tab focus) */
 var QUEUE_KEY='xlb:board:queue';
 var DEMO_KEY='xlb:board:demo';
 var WT_RE=/^[0-9a-f]{32}$/;
@@ -278,24 +279,33 @@ function applyReport(rows,payload,wt){
     if(lockMs<LOCK_MIN_MS||lockMs>now+LOCK_FUTURE_MS)return {ok:false,status:400,error:'bad lock time'};
     if(existing.registeredAt&&lockMs<existing.registeredAt-300000)return {ok:false,status:400,error:'bad lock time'};
   }
-  if(existing.locked){
-    if(!payload.locked)return {ok:false,status:400,error:'already locked'};
-    if(existing.lockMs!==lockMs)return {ok:false,status:400,error:'lock time is fixed'};
-  }
-  if(!(updated>=coalesceNum(existing.updatedMs,0)))return {ok:false,status:400,error:'updated_ms not monotonic'};
   if(existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS){
     if((existing.writesInWindow||0)>=RATE_MAX)return {ok:false,status:429,error:'rate limited'};
   }
+  var inWin=existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS;
+  /* Locked rows are frozen (same rule as board.sql): an identical re-send is a
+     no-op success; any change gets 409, which the queue drops (no retry loop). */
+  if(existing.locked){
+    if(!payload.locked)return {ok:false,status:409,error:'card is locked: already locked'};
+    if(existing.lockMs!==lockMs)return {ok:false,status:409,error:'card is locked: lock time is fixed'};
+    if(existing.team!==payload.team||existing.goal!==payload.goal||+existing.needed!==+payload.needed||+existing.marked!==+payload.marked)
+      return {ok:false,status:409,error:'card is locked: score and team are frozen'};
+    existing.receivedAt=now;
+    existing.writeWindowStart=inWin?existing.writeWindowStart:now;
+    existing.writesInWindow=inWin?(existing.writesInWindow||0)+1:1;
+    return {ok:true,status:200,row:publicRow(existing),unchanged:true};
+  }
+  if(!(updated>=coalesceNum(existing.updatedMs,0)))return {ok:false,status:400,error:'updated_ms not monotonic'};
   var row={
     id:id,team:payload.team,event:payload.event,eventKey:ek,goal:payload.goal,
     needed:+payload.needed,marked:+payload.marked,
     locked:!!payload.locked,
-    lockMs:existing.locked?existing.lockMs:lockMs,
+    lockMs:lockMs,
     updatedMs:updated,theme:payload.theme,test:test,wt:existing.wt,
     orgKeyHash:existing.orgKeyHash,registeredAt:existing.registeredAt,
     receivedAt:now,registered:true,seed:existing.seed,
-    writeWindowStart:(existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS)?existing.writeWindowStart:now,
-    writesInWindow:(existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS)?(existing.writesInWindow||0)+1:1
+    writeWindowStart:inWin?existing.writeWindowStart:now,
+    writesInWindow:inWin?(existing.writesInWindow||0)+1:1
   };
   rows[idx]=row;
   return {ok:true,status:200,row:publicRow(row)};
@@ -592,7 +602,7 @@ function flushQueue(){
         writeQueue(q);flushing=false;return;
       }
       if(r&&isFatalClientError(r.status,r.error)){
-        try{console.warn('Leaderboard report dropped after a validation error ('+r.status+'): '+(r.error||'rejected')+' (card '+(item.payload&&item.payload.id||'')+')')}catch(e){}
+        try{if(r.status===409)console.info('Leaderboard report ignored: this card is already locked on the board (409). Its locked row stays as it was.');else console.warn('Leaderboard report dropped after a validation error ('+r.status+'): '+(r.error||'rejected')+' (card '+(item.payload&&item.payload.id||'')+')')}catch(e){}
         q.shift();writeQueue(q);return next();
       }
       item.tries=(item.tries||0)+1;
@@ -630,15 +640,22 @@ function reportProgress(card,state,opts){
   }catch(e){}
 }
 
-function subscribe(event,test,onRows){
-  var stopped=false,timer=null;
+/* Loads the board immediately, then every POLL_MS (60 s). The returned stop
+   function also has .refresh() for a manual refresh / tab-focus refresh;
+   a refresh restarts the 60 s timer so loads never bunch up. */
+function subscribe(event,test,onRows,opts){
+  var stopped=false,timer=null,inflight=false,every=(opts&&+opts.intervalMs>0)?+opts.intervalMs:POLL_MS;
   function tick(){
-    if(stopped)return;
-    listBoard(event,test).then(function(rows){if(!stopped&&typeof onRows==='function')onRows(rows,activeProvider())}).catch(function(){if(!stopped&&typeof onRows==='function')onRows(null,activeProvider(),'offline')});
+    if(stopped||inflight)return Promise.resolve();
+    inflight=true;
+    return listBoard(event,test).then(function(rows){inflight=false;if(!stopped&&typeof onRows==='function')onRows(rows,activeProvider())}).catch(function(){inflight=false;if(!stopped&&typeof onRows==='function')onRows(null,activeProvider(),'offline')});
   }
-  tick();
-  timer=setInterval(tick,2500);
-  return function(){stopped=true;if(timer)clearInterval(timer)};
+  function arm(){if(timer)clearInterval(timer);timer=setInterval(tick,every)}
+  tick();arm();
+  var stop=function(){stopped=true;if(timer)clearInterval(timer)};
+  stop.refresh=function(){if(stopped)return Promise.resolve();arm();return tick()};
+  stop.intervalMs=every;
+  return stop;
 }
 
 function boardUrl(event,test){
@@ -658,7 +675,7 @@ function goalName(id){
 var api={
   DEFAULT_EVENT:DEFAULT_EVENT,
   TEAM_MAX:TEAM_MAX,EVENT_MAX:EVENT_MAX,EVENT_INPUT_MAX:EVENT_INPUT_MAX,THEME_MAX:THEME_MAX,CARD_ID_MAX:CARD_ID_MAX,WK_LEN:WK_LEN,PAYLOAD_MAX:PAYLOAD_MAX,
-  RATE_MAX:RATE_MAX,RATE_WINDOW_MS:RATE_WINDOW_MS,LOCK_MIN_MS:LOCK_MIN_MS,
+  RATE_MAX:RATE_MAX,RATE_WINDOW_MS:RATE_WINDOW_MS,POLL_MS:POLL_MS,LOCK_MIN_MS:LOCK_MIN_MS,
   codePointCount:codePointCount,truncateTo:truncateTo,clipTeam:clipTeam,clipEvent:clipEvent,clipTheme:clipTheme,sanitizePayload:sanitizePayload,isFatalClientError:isFatalClientError,isAuthError:isAuthError,isRateLimited:isRateLimited,secMs:secMs,mintWriteToken:mintWriteToken,
   GOAL_IDS:GOAL_IDS,
   LINES:LINES,

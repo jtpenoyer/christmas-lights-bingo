@@ -288,6 +288,81 @@ test('regenerating an event wipes previous registered cards',()=>{
   ok(store.eventCardCount(EV)===1&&rows.length===1&&rows[0].team==='New', JSON.stringify(rows));
 });
 
+test('after lock the row is frozen: team, marked, needed and goal changes get 409',()=>{
+  const store=B.makeStore();
+  const p={id:'FRZ01',team:'Frozen',event:EV,goal:'line',needed:0,marked:5,locked:false,updatedMs:1000,test:false,theme:'sweater'};
+  reg(store,p,WT,WT2);
+  const lockMs=Date.now()-5000;
+  ok(store.upsert(Object.assign({},p,{locked:true,lockMs,updatedMs:2000}),WT).ok);
+  const t=store.upsert(Object.assign({},p,{locked:true,lockMs,team:'Hacked Name',updatedMs:3000}),WT);
+  ok(!t.ok&&t.status===409&&/locked/.test(t.error||''), JSON.stringify(t));
+  const m=store.upsert(Object.assign({},p,{locked:true,lockMs,marked:25,updatedMs:4000}),WT);
+  ok(!m.ok&&m.status===409, JSON.stringify(m));
+  const n=store.upsert(Object.assign({},p,{locked:true,lockMs,needed:3,updatedMs:5000}),WT);
+  ok(!n.ok&&n.status===409, JSON.stringify(n));
+  const g=store.upsert(Object.assign({},p,{locked:true,lockMs,goal:'blackout',updatedMs:6000}),WT);
+  ok(!g.ok&&g.status===409, JSON.stringify(g));
+  const u=store.upsert(Object.assign({},p,{locked:false,lockMs:null,updatedMs:7000}),WT);
+  ok(!u.ok&&u.status===409, JSON.stringify(u));
+  const row=store.list(EV,false)[0];
+  ok(row.team==='Frozen'&&row.marked===5&&row.needed===0&&row.locked===true&&row.lockMs===B.secMs(lockMs), JSON.stringify(row));
+});
+test('after lock an identical re-send is an accepted no-op (theme and updated_ms stay frozen)',()=>{
+  const store=B.makeStore();
+  const p={id:'FRZ02',team:'Resender',event:EV,goal:'line',needed:0,marked:5,locked:false,updatedMs:1000,test:false,theme:'sweater'};
+  reg(store,p,WT,WT2);
+  const lockMs=Date.now()-5000;
+  ok(store.upsert(Object.assign({},p,{locked:true,lockMs,updatedMs:2000}),WT).ok);
+  const r=store.upsert(Object.assign({},p,{locked:true,lockMs,updatedMs:9000,theme:'candy'}),WT);
+  ok(r.ok&&r.unchanged===true, JSON.stringify(r));
+  const row=store.list(EV,false)[0];
+  ok(row.theme==='sweater'&&row.updatedMs===2000, JSON.stringify(row));
+});
+test('the offline queue drops a 409 (locked) response instead of retrying it',async()=>{
+  const mem={};
+  global.localStorage={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}};
+  try{
+    const ev='2026 Queue Drop Family Christmas Lights';
+    B.writeQueue([]);
+    // demo store: register + lock, then queue a conflicting post-lock report
+    const lockMs=Date.now()-5000;
+    const all={_all:[]};
+    B.registerCards(all._all,{event:ev,cards:[{id:'QDROP',team:'Dropper',goal:'line',needed:0,marked:5,wt:WT,wtTest:WT2}]});
+    const base={id:'QDROP',team:'Dropper',event:ev,goal:'line',needed:0,marked:5,test:false,theme:''};
+    ok(B.applyReport(all._all,Object.assign({},base,{locked:true,lockMs,updatedMs:2000}),WT).ok);
+    mem[B.DEMO_KEY]=JSON.stringify(all);
+    B.enqueue(B.sanitizePayload(Object.assign({},base,{team:'Hacked Name',locked:true,lockMs,updatedMs:3000})),WT);
+    ok(B.readQueue().length===1);
+    await B.flushQueue();
+    ok(B.readQueue().length===0,'queue should be empty, got '+B.readQueue().length);
+    const stored=JSON.parse(mem[B.DEMO_KEY])._all.find(r=>r.id==='QDROP'&&!r.test);
+    ok(stored.team==='Dropper'&&stored.locked===true, JSON.stringify(stored));
+  }finally{delete global.localStorage}
+});
+test('isFatalClientError: 409 and 400 are dropped; 401/403/408/429 are retried',()=>{
+  ok(B.isFatalClientError(409,'card is locked')===true);
+  ok(B.isFatalClientError(400,'bad team')===true);
+  ok(!B.isFatalClientError(401)&&!B.isFatalClientError(403)&&!B.isFatalClientError(408)&&!B.isFatalClientError(429));
+});
+test('leaderboard polls once a minute with an immediate first load, and refresh() reloads at once',async()=>{
+  ok(B.POLL_MS===60000,'POLL_MS='+B.POLL_MS);
+  const realSet=global.setInterval,realClear=global.clearInterval,delays=[];
+  global.setInterval=(fn,ms)=>{delays.push(ms);return {fake:true}};
+  global.clearInterval=()=>{};
+  try{
+    let calls=0;
+    const stop=B.subscribe('2026 Poll Family Christmas Lights',false,()=>{calls++});
+    await new Promise(r=>setTimeout(r,20));
+    ok(calls===1,'first load should be immediate, calls='+calls);
+    ok(delays.length===1&&delays[0]===60000,'interval '+JSON.stringify(delays));
+    ok(typeof stop.refresh==='function'&&stop.intervalMs===60000);
+    await stop.refresh();
+    ok(calls===2,'refresh should load once more, calls='+calls);
+    ok(delays.length===2&&delays[1]===60000,'refresh re-arms the 60 s timer '+JSON.stringify(delays));
+    stop();
+  }finally{global.setInterval=realSet;global.clearInterval=realClear}
+});
+
 module.exports=async function runBoardTests(okFn){
   const results=[];
   for(const t of tests){

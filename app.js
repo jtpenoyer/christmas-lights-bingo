@@ -264,7 +264,8 @@ function claimFooter(){return 'Send this certificate to the group chat to claim 
 
 function shareText(c,locked,test){return (test?'🧪 TEST 🎄 ':'🎄 ')+cheerLine(c,locked)}
 function certText(){return shareText(C,S&&S.locked,qTestMode())}
-function verifyUrl(){var w=marksToStr(S.marks)+'.'+S.locked.ms,p=C.raw||encodeCard(C);return baseUrl()+'#'+cardFrag(C)+'&w='+w+'&ws='+sig('w|'+p+'|'+w)}
+/* Verification links are view-only, so they never carry the card's write token (&wt=). Only the play link from the generator does. */
+function verifyUrl(){var w=marksToStr(S.marks)+'.'+S.locked.ms,p=C.raw||encodeCard(C);return baseUrl()+'#'+cardFrag(C,'')+'&w='+w+'&ws='+sig('w|'+p+'|'+w)}
 function showCert(fresh){if(!S.locked)return;hideToast();document.querySelectorAll('.modal').forEach(function(x){x.remove()});var mini='';for(var i=0;i<25;i++)mini+='<i class="'+(S.marks[i]?'m':'')+'"></i>';
  var np=(fresh&&!verifyMode)?'<div class="northpole"><div class="npt">📲 Send it to the group chat</div><div>To claim this bingo, send the certificate now. Official result = the lock-in time. A tie goes to the first certificate image posted in the group chat.</div><button class="btn big pulse" data-act="send" id="btnNorthPole">📲 Send certificate to group chat</button></div>':'';
  var tw=tamper.length?'<div class="tamperwarn">⚠️ MODIFIED CARD: not valid as an official result</div>':'';
@@ -345,8 +346,11 @@ function fitText(el,cs,csMax){var t=el.firstChild,em=t.querySelector('.em'),lbl=
 function defaultBase(){try{if(typeof location!=='undefined'&&/^https?:/.test(location.protocol)){return location.href.split('#')[0].split('?')[0]}}catch(e){}return 'https://jtpenoyer.github.io/christmas-lights-bingo/'}
 var G,DEFAULT_BASE=defaultBase();
 function genDefaults(){return {event:'2026 Penoyer Family Christmas Lights',teams:'The Penoyers\nTeam Sleigh Bells\nTeam Jingle Jammers',goal:'line',theme:'sweater',free:true,items:DEFAULT_ITEMS.join('\n'),base:'',code:'',cards:[]}}
-function adminPw(){try{return sessionStorage.getItem('xlb:genPw')||''}catch(e){return adminPw._m||''}}
-function setAdminPw(pw){try{if(pw)sessionStorage.setItem('xlb:genPw',pw);else sessionStorage.removeItem('xlb:genPw')}catch(e){adminPw._m=pw||''}}
+/* Generator password lives only in this variable for the page's lifetime. It is never written to sessionStorage/localStorage; a reload asks again. */
+var ADMIN_PW='';
+function adminPw(){return ADMIN_PW}
+function setAdminPw(pw){ADMIN_PW=pw?String(pw):''}
+try{sessionStorage.removeItem('xlb:genPw')}catch(e){} /* clear any copy left by an older build */
 function generatorUnlocked(){return !!adminPw()}
 function showGenerator(){if(!generatorUnlocked()){show('genGate');var inp=$('#gPw');if(inp){inp.value='';setTimeout(function(){try{inp.focus()}catch(e){}},50)}return false}show('gen');return true}
 function openGen(){if(!showGenerator())return;G=Object.assign(genDefaults(),lsGet('xlb:gen',{}));setTheme(G.theme==='random'?'vacation':G.theme);
@@ -385,19 +389,22 @@ function confirmErase(n,eventName){return new Promise(function(resolve){
   var m=modal('<h2 style="font-size:28px">Replace existing cards?</h2><p id="gEraseMsg" style="font-weight:700">This will erase '+n+' existing cards and leaderboard progress for '+esc(ev)+'. Continue?</p><div class="row"><button class="btn big" data-act="yes" id="gEraseYes">Continue</button><button class="btn" data-act="no">Cancel</button></div>',
     function(a,m){m.remove();resolve(a==='yes')});
 })}
+function genCountError(){var msg='Could not check the leaderboard for existing cards for this event, so no cards were generated and nothing was erased. Check your connection and tap Generate again.';toast('⚠️ Could not check for existing cards. Nothing was generated.',3600);var el=$('#gGenErr');if(el){el.classList.remove('hidden');el.textContent='⚠️ '+msg}}
 function emptyMarks(free){var m=[],i;for(i=0;i<25;i++)m.push(false);if(free)m[12]=true;return m}
 function sha256HexStr(t){var b=sha256(new TextEncoder().encode(String(t||''))),i,s='';for(i=0;i<b.length;i++)s+=(b[i]<16?'0':'')+b[i].toString(16);return s}
-async function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
+async function generate(){readGen();var gErr=$('#gGenErr');if(gErr){gErr.classList.add('hidden');gErr.textContent=''}var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
  if(!checkTeams()){toast('Shorten the team names that are over '+(((typeof BingoBoard!=='undefined'&&BingoBoard.TEAM_MAX)||40))+' characters, or tap Trim.',3200);return}
  var teams=G.teams.split('\n').map(function(s){return s.trim()}).filter(Boolean);if(!teams.length){alert('Add at least one team / vehicle name.');return}
  if(typeof BingoBoard!=='undefined'&&BingoBoard.activeProvider()==='supabase'&&!adminPw()){toast('Enter the generator password first.');showGenerator();return}
  if(typeof BingoBoard!=='undefined'&&BingoBoard.eventCardCount){
-   try{
-     var counted=await BingoBoard.eventCardCount(G.event,adminPw());
-     var n=(counted&&(counted.data!=null)?+counted.data:(counted&&counted.ok?+counted.data:0))||0;
-     if(!counted||counted.ok===false){if(counted&&counted.status===401||counted&&counted.status===403){toast('Generator password was rejected.');setAdminPw('');showGenerator();return}}
-     else if(n>0){var go=await confirmErase(n,G.event);if(!go)return}
-   }catch(e){}
+   /* Fail closed: if we cannot read how many cards this event already has,
+      do not register (registering wipes the event) and do not skip the confirm. */
+   var counted=null;
+   try{counted=await BingoBoard.eventCardCount(G.event,adminPw())}catch(e){counted=null}
+   if(counted&&(counted.status===401||counted.status===403)){toast('Generator password was rejected.');setAdminPw('');showGenerator();return}
+   var n=counted&&counted.ok?Number(counted.data):NaN;
+   if(!counted||!counted.ok||!isFinite(n)||n<0){genCountError();return}
+   if(n>0){var go=await confirmErase(n,G.event);if(!go)return}
  }
  var sigs={},cards=[];var nq=QBANK.length,qix=[];for(var i=0;i<Math.max(nq,1);i++)qix.push(i);for(var i=qix.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),tmp=qix[i];qix[i]=qix[j];qix[j]=tmp}
  var qWarn=teams.length>nq;
@@ -514,5 +521,5 @@ window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard
   return {n:bank.length,test:qTestMode(),attempt:k,start:C&&C.q,idx:idx,wrapped:k>=n,label:lab}},
  get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qAttempt(){return S&&S.qAttempt},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
- simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,fmtLocal:fmtLocal,fmtUtc:fmtUtc,cheerTime:cheerTime,adminPw:function(){return !!adminPw()},defaultBase:defaultBase,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup,queueBoardReport:queueBoardReport,boardWriteKey:boardWriteKey,openLeaderboard:openLeaderboard,squaresNeeded:function(g,m){return (typeof BingoBoard!=='undefined')?BingoBoard.squaresNeeded(g,m):null},checkTeams:checkTeams,trimTeams:trimTeams,teamLines:teamLines,generate:generate};
+ simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,fmtLocal:fmtLocal,fmtUtc:fmtUtc,cheerTime:cheerTime,adminPw:function(){return !!adminPw()},defaultBase:defaultBase,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup,queueBoardReport:queueBoardReport,boardWriteKey:boardWriteKey,openLeaderboard:openLeaderboard,squaresNeeded:function(g,m){return (typeof BingoBoard!=='undefined')?BingoBoard.squaresNeeded(g,m):null},checkTeams:checkTeams,trimTeams:trimTeams,teamLines:teamLines,generate:generate,lockAdmin:function(){setAdminPw('')}};
 })();

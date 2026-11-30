@@ -1,6 +1,7 @@
--- Christmas Lights Bingo — leaderboard backend (v2)
+-- Christmas Lights Bingo — leaderboard backend (v3)
 -- Complete script for a fresh project. Applied as migrations
--- leaderboard_v1, leaderboard_v1_security, and leaderboard_v2.
+-- leaderboard_v1, leaderboard_v1_security, leaderboard_v2,
+-- leaderboard_v2_security, and leaderboard_v3 (locked rows frozen in report_card).
 --
 -- Private table (write-token hash, optional organizer-key hash), a public
 -- view that never exposes those hashes, and RPCs:
@@ -504,18 +505,41 @@ begin
     end if;
   end if;
 
+  -- Once a card is locked its board row is frozen: team, goal, needed, marked,
+  -- locked and lock_ms never change again through report_card (only the
+  -- organizer reset can unlock). An identical re-send of the locked state
+  -- (a retry, or a theme change after lock) is an idempotent no-op so the
+  -- client's queue drains. Any attempted change is rejected with HTTP 409
+  -- (SQLSTATE PT409); the client drops 4xx validation errors from its retry
+  -- queue, so nothing loops.
   if existing.locked then
     if not v_locked then
-      raise exception 'already locked' using errcode = '22023';
+      raise exception 'card is locked: already locked' using errcode = 'PT409';
     end if;
     if existing.lock_ms is distinct from v_lock_ms then
-      raise exception 'lock time is fixed' using errcode = '22023';
+      raise exception 'card is locked: lock time is fixed' using errcode = 'PT409';
     end if;
-  else
-    if v_locked and existing.registered_at is not null
-       and v_lock_ms < (extract(epoch from existing.registered_at)*1000)::bigint - 300000 then
-      raise exception 'bad lock time' using errcode = '22023';
+    if existing.team is distinct from v_team
+       or existing.goal is distinct from v_goal
+       or existing.needed is distinct from v_needed
+       or existing.marked is distinct from v_marked then
+      raise exception 'card is locked: score and team are frozen' using errcode = 'PT409';
     end if;
+    update public.reports set
+      received_at = now(),
+      write_window_start = case
+        when existing.write_window_start is null or v_now_ms - existing.write_window_start >= 10000
+        then v_now_ms else existing.write_window_start end,
+      writes_in_window = case
+        when existing.write_window_start is null or v_now_ms - existing.write_window_start >= 10000
+        then 1 else existing.writes_in_window + 1 end
+    where event_key = v_ek and card_id = v_id and test = v_test;
+    return;
+  end if;
+
+  if v_locked and existing.registered_at is not null
+     and v_lock_ms < (extract(epoch from existing.registered_at)*1000)::bigint - 300000 then
+    raise exception 'bad lock time' using errcode = '22023';
   end if;
 
   if v_updated is null or v_updated < coalesce(existing.updated_ms, 0) then
@@ -528,7 +552,7 @@ begin
     needed = v_needed,
     marked = v_marked,
     locked = v_locked,
-    lock_ms = case when existing.locked then existing.lock_ms else v_lock_ms end,
+    lock_ms = v_lock_ms,
     updated_ms = v_updated,
     theme = v_theme,
     received_at = now(),
