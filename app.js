@@ -57,7 +57,7 @@ function encodeCard(c){var o={v:1,id:c.id,e:c.event,t:c.team,g:c.goal,th:c.theme
 function decodeCard(s){var o=JSON.parse(b64d(s));var items=o.d!=null?o.d.split('.').map(function(x){return DEFAULT_ITEMS[parseInt(x,36)]}):(o.i||[]).map(function(x){return typeof x==='number'?DEFAULT_ITEMS[x]:x});
  if(!o.id||!items||items.length<24||items.some(function(x){return typeof x!=='string'}))throw new Error('bad card');
  return {id:o.id,event:o.e||'2026 Penoyer Family Christmas Lights',team:o.t||'Team',goal:GOALS[o.g]?o.g:'line',theme:THEMES[o.th]?o.th:'sweater',free:!!o.f,items:items,ct:o.ct||0,oh:o.oh||'',q:(o.q>=0?o.q|0:-1),raw:s}}
-function cardFrag(c){var p=c.raw||encodeCard(c);return 'c='+p+'&s='+sig('c|'+p)}
+function cardFrag(c,tok){var p=c.raw||encodeCard(c),f='c='+p+'&s='+sig('c|'+p),w=tok!=null?tok:c.wt;if(w)f+='&wt='+encodeURIComponent(w);return f}
 function marksToStr(m){var n=0;for(var i=0;i<25;i++)if(m[i])n+=Math.pow(2,i);return n.toString(36)}
 function strToMarks(s){var n=parseInt(s,36)||0,m=[];for(var i=0;i<25;i++){m.push(Math.floor(n/Math.pow(2,i))%2==1)}return m}
 function baseUrl(){return location.href.split('#')[0]}
@@ -117,7 +117,9 @@ function splitEmoji(t){var m=/^((?:\p{Extended_Pictographic}|\p{Emoji_Presentati
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity=0;document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();return ok}}
 async function shareOrCopy(data,label){if(navigator.share){try{await navigator.share(data);return}catch(e){if(e&&e.name==='AbortError')return}}
  var ok=await copyText((data.text?data.text+(data.url?'\n':''):'')+(data.url||''));toast(ok?'📋 Copied! Paste it into a text or email.':'Could not copy, long-press the link to copy it.',2600)}
-function fmtLocal(d){try{return new Intl.DateTimeFormat(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'}).format(d)}catch(e){return d.toString()}}
+function fmtLocal(d){if(typeof BingoBoard!=='undefined'&&BingoBoard.fmtLocal)return BingoBoard.fmtLocal(d);try{return new Intl.DateTimeFormat(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(d)}catch(e){return d.toString()}}
+function fmtUtc(d){if(typeof BingoBoard!=='undefined'&&BingoBoard.fmtUtc)return BingoBoard.fmtUtc(d);d=d instanceof Date?d:new Date(d);function z(n){return (n<10?'0':'')+n}return d.getUTCFullYear()+'-'+z(d.getUTCMonth()+1)+'-'+z(d.getUTCDate())+' '+z(d.getUTCHours())+':'+z(d.getUTCMinutes())+':'+z(d.getUTCSeconds())+' UTC'}
+function fmtShortTime(d){if(typeof BingoBoard!=='undefined'&&BingoBoard.fmtClock)return BingoBoard.fmtClock(+d,false);try{return new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(d)}catch(e){function z(n){return (n<10?'0':'')+n}return z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds())}}
 
 // =============== CARD ===============
 var C=null,S=null,verifyMode=false,lastTap={i:-1,t:0,wasMarked:false},promptOpen=false;
@@ -164,7 +166,7 @@ function onCellTap(e){var el=e.target.closest('.cell');if(!el||verifyMode)return
  lastTap={i:i,t:now,wasMarked:true};
  if(now-(onCellTap.hintT||0)>4000){onCellTap.hintT=now;setTimeout(function(){if(lastTap.i===i&&lastTap.t===now)toast('Double-tap a marked square to un-mark it')},460)}
 }
-function boardWriteKey(){try{if(S&&S.boardWk&&/^[0-9a-f]{16}$/.test(S.boardWk))return S.boardWk;var p=C&&(C.raw||encodeCard(C));var k=p?sig('c|'+p):'';if(k&&S){S.boardWk=k;save()}return k}catch(e){return ''}}
+function boardWriteKey(){try{if(C&&C.wt&&/^[0-9a-f]{32}$/.test(C.wt))return C.wt;return ''}catch(e){return ''}}
 function queueBoardReport(){try{if(typeof BingoBoard==='undefined'||!C||!S||verifyMode||(tamper&&tamper.length))return;BingoBoard.reportProgress(C,S,{test:qTestMode(),wk:boardWriteKey(),verify:verifyMode,tamper:tamper&&tamper.length})}catch(e){}}
 function openLeaderboard(event,test){var u=(typeof BingoBoard!=='undefined'&&BingoBoard.boardUrl)?BingoBoard.boardUrl(event,!!test):('leaderboard.html?event='+encodeURIComponent(event||'')+(test?'&test=1':''));try{window.open(u,'_blank')}catch(e){location.href=u}}
 function commit(added){var before=commit.wasWin;save();render();queueBoardReport();var win=!!goalResult();if(added&&win&&!before)setTimeout(lockPrompt,250);commit.wasWin=win}
@@ -201,7 +203,7 @@ function applySwap(why){var i=lastSwappable();if(i<0){toast('No square could be 
 function rebuildGrid(){var gh='',its=cellItems();
  its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
  $('#grid').innerHTML=gh}
-function lockIn(){if(S.locked||!goalResult())return;var d=new Date();S.locked={ms:d.getTime(),iso:d.toISOString(),local:fmtLocal(d),tz:(Intl.DateTimeFormat().resolvedOptions().timeZone||'')};save();render();queueBoardReport();confetti();setTimeout(function(){showCert(true)},900)}
+function lockIn(){if(S.locked||!goalResult())return;var ms=(typeof BingoBoard!=='undefined'&&BingoBoard.secMs)?BingoBoard.secMs(Date.now()):Math.floor(Date.now()/1000)*1000,d=new Date(ms);S.locked={ms:ms,iso:fmtUtc(d),local:fmtLocal(d),tz:(Intl.DateTimeFormat().resolvedOptions().timeZone||'')};save();render();queueBoardReport();confetti();setTimeout(function(){showCert(true)},900)}
 
 var CHEERS={
  sweater:[
@@ -254,7 +256,6 @@ function familyEvent(raw){var s=String(raw||'').trim()||'2026 Penoyer Family';s=
  return s+suffix}
 function familyInput(event){return String(event||'').trim().replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family'}
 function cardBanner(c){var s=String((c&&c.event)||'2026 Penoyer Family Christmas Lights').trim();if(!/christmas lights/i.test(s))s+=' Christmas Lights';return '🎄 '+s+' 🎄'}
-function fmtShortTime(d){try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'}).format(d)}catch(e){var h=d.getHours(),ap=h>=12?'PM':'AM';h=h%12||12;function z(n){return (n<10?'0':'')+n}return h+':'+z(d.getMinutes())+':'+z(d.getSeconds())+' '+ap}}
 function cheerTime(locked){if(!locked)return '';var d=locked.ms!=null?new Date(+locked.ms):locked.iso?new Date(locked.iso):null;return (d&&!isNaN(+d))?fmtShortTime(d):''}
 function cheerFill(tmpl,c,locked){return tmpl.replace(/\{team\}/g,(c&&c.team)||'This team').replace(/\{goal\}/g,(GOALS[c&&c.goal]||GOALS.line).name).replace(/\{time\}/g,cheerTime(locked))}
 function cheerIndex(c,locked){var th=(c&&(S&&S.theme||c.theme))||'sweater',pool=CHEERS[th]||CHEERS.sweater;return hashStr(((c&&c.id)||'')+'|'+(locked&&locked.ms||0)+'|cheer')%pool.length}
@@ -317,7 +318,7 @@ function showMenu(){var th='';THEME_KEYS.forEach(function(k){var cc=THEMES[k].ce
   else if(a==='orgreset'){m.remove();orgResetPrompt()}}).dataset.soft=1}
 function resetCard(){var th2=S.theme;S=defaultState();S.theme=th2;S.seenHelp=true;save();commit.wasWin=false;render()}
 function orgResetPrompt(){if(!S.locked||!C.oh)return;var m=modal('<h2 style="font-size:28px">🔑 Organizer Reset</h2><p style="font-weight:700">This card is locked in at <b>'+esc(S.locked.local)+'</b>. Resetting erases the finish time. Enter the organizer code:</p><input id="orgCode" type="password" autocomplete="off" style="width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999"><div id="orgErr" class="hint" style="color:#c00;min-height:1.2em"></div><div class="row"><button class="btn big" data-act="go">Reset card</button><button class="btn" data-act="cancel">Cancel</button></div>',
- function(a,m){if(a==='cancel')return m.remove();if(a==='go'){var v=$('#orgCode',m).value;if(v&&orgHash(C.id,v)===C.oh){resetCard();m.remove();toast('Card reset by organizer')}else{$('#orgErr',m).textContent='❌ Wrong organizer code'}}})}
+ function(a,m){if(a==='cancel')return m.remove();if(a==='go'){var v=$('#orgCode',m).value;if(v&&orgHash(C.id,v)===C.oh){var key=orgKey(v);if(typeof BingoBoard!=='undefined'&&BingoBoard.postResetCard){BingoBoard.postResetCard({id:C.id,event:C.event,test:qTestMode()},key,null).catch(function(){})}resetCard();m.remove();toast('Card reset by organizer')}else{$('#orgErr',m).textContent='❌ Wrong organizer code'}}})}
 function layoutCard(){if(!C)return;var card=$('#card'),land=innerWidth>innerHeight*1.15;card.classList.toggle('land',land);
  var wrap=$('#boardwrap'),w=wrap.clientWidth,h=wrap.clientHeight;
  // board may stretch a bit (cells become rectangles) to use the screen better
@@ -341,12 +342,17 @@ function fitText(el,cs,csMax){var t=el.firstChild,em=t.querySelector('.em'),lbl=
  best(bestM);var fs=Math.max(bestF,FONT_FLOOR);t.style.fontSize=fs+'px';el.dataset.fs=fs;el.dataset.fit=bestF>=FONT_FLOOR?'1':'0';
  if(t.scrollWidth>t.clientWidth+1)t.style.overflowWrap='anywhere'}
 // =============== GENERATOR ===============
-var G,DEFAULT_BASE='https://jtpenoyer.github.io/christmas-lights-bingo/';
+function defaultBase(){try{if(typeof location!=='undefined'&&/^https?:/.test(location.protocol)){return location.href.split('#')[0].split('?')[0]}}catch(e){}return 'https://jtpenoyer.github.io/christmas-lights-bingo/'}
+var G,DEFAULT_BASE=defaultBase();
 function genDefaults(){return {event:'2026 Penoyer Family Christmas Lights',teams:'The Penoyers\nTeam Sleigh Bells\nTeam Jingle Jammers',goal:'line',theme:'sweater',free:true,items:DEFAULT_ITEMS.join('\n'),base:'',code:'',cards:[]}}
-function openGen(){show('gen');G=Object.assign(genDefaults(),lsGet('xlb:gen',{}));setTheme(G.theme==='random'?'vacation':G.theme);
+function adminPw(){try{return sessionStorage.getItem('xlb:genPw')||''}catch(e){return adminPw._m||''}}
+function setAdminPw(pw){try{if(pw)sessionStorage.setItem('xlb:genPw',pw);else sessionStorage.removeItem('xlb:genPw')}catch(e){adminPw._m=pw||''}}
+function generatorUnlocked(){return !!adminPw()}
+function showGenerator(){if(!generatorUnlocked()){show('genGate');var inp=$('#gPw');if(inp){inp.value='';setTimeout(function(){try{inp.focus()}catch(e){}},50)}return false}show('gen');return true}
+function openGen(){if(!showGenerator())return;G=Object.assign(genDefaults(),lsGet('xlb:gen',{}));setTheme(G.theme==='random'?'vacation':G.theme);
  var gs='',ts='<option value="random">🎲 Different theme per card</option>';Object.keys(GOALS).forEach(function(k){gs+='<option value="'+k+'">'+GOALS[k].name+' — '+GOALS[k].desc+'</option>'});THEME_KEYS.forEach(function(k){ts+='<option value="'+k+'">'+THEMES[k].name+'</option>'});
  $('#gGoal').innerHTML=gs;$('#gTheme').innerHTML=ts;
- if(/^Christmas Lights Bingo( \d{4})?$/.test(G.event||''))G.event=genDefaults().event;$('#gEvent').value=familyInput(G.event);$('#gTeams').value=G.teams;$('#gGoal').value=G.goal;$('#gTheme').value=G.theme;$('#gFree').checked=G.free;$('#gItems').value=G.items;$('#gBase').value=G.base||DEFAULT_BASE;if(G.code){G.codeKey=orgKey(G.code);delete G.code;lsSet('xlb:gen',G)}$('#gCode').value='';codeUI();
+ if(/^Christmas Lights Bingo( \d{4})?$/.test(G.event||''))G.event=genDefaults().event;$('#gEvent').value=familyInput(G.event);$('#gTeams').value=G.teams;$('#gGoal').value=G.goal;$('#gTheme').value=G.theme;$('#gFree').checked=G.free;$('#gItems').value=G.items;if(!G.base)G.base=DEFAULT_BASE;$('#gBase').value=G.base;if(G.code){G.codeKey=orgKey(G.code);delete G.code;lsSet('xlb:gen',G)}$('#gCode').value='';codeUI();
  $('#fileWarn').classList.toggle('hidden',location.protocol!=='file:');
  var ev=$('#gEvent');if(ev)ev.setAttribute('maxlength',String((typeof BingoBoard!=='undefined'&&BingoBoard.EVENT_INPUT_MAX)||60));var hint=$('#gTeamHint');if(hint)hint.textContent='Each name can be up to '+(((typeof BingoBoard!=='undefined'&&BingoBoard.TEAM_MAX)||40))+' characters so it fits on the card and the leaderboard.';itemCount();checkTeams();renderCards()}
 function readGen(){G.event=familyEvent($('#gEvent').value);G.teams=$('#gTeams').value;G.goal=$('#gGoal').value;G.theme=$('#gTheme').value;G.free=$('#gFree').checked;G.items=$('#gItems').value;G.base=$('#gBase').value.trim().split('#')[0];var cv=$('#gCode').value.trim();if(cv){G.codeKey=orgKey(cv);$('#gCode').value=''}delete G.code;codeUI();lsSet('xlb:gen',G)}
@@ -374,14 +380,40 @@ function trimTeams(){
   var cut=(typeof BingoBoard!=='undefined'&&BingoBoard.truncateTo)?function(t){return BingoBoard.truncateTo(t,max)}:function(t){return t.slice(0,max)};
   $('#gTeams').value=$('#gTeams').value.split('\n').map(function(line){if(!line.trim())return line;var lead=line.match(/^\s*/)[0];return lead+cut(line.trim())}).join('\n');
   checkTeams();if(typeof readGen==='function')readGen()}
-function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
+function confirmErase(n,eventName){return new Promise(function(resolve){
+  var ev=eventName||'this event';
+  var m=modal('<h2 style="font-size:28px">Replace existing cards?</h2><p id="gEraseMsg" style="font-weight:700">This will erase '+n+' existing cards and leaderboard progress for '+esc(ev)+'. Continue?</p><div class="row"><button class="btn big" data-act="yes" id="gEraseYes">Continue</button><button class="btn" data-act="no">Cancel</button></div>',
+    function(a,m){m.remove();resolve(a==='yes')});
+})}
+function emptyMarks(free){var m=[],i;for(i=0;i<25;i++)m.push(false);if(free)m[12]=true;return m}
+function sha256HexStr(t){var b=sha256(new TextEncoder().encode(String(t||''))),i,s='';for(i=0;i<b.length;i++)s+=(b[i]<16?'0':'')+b[i].toString(16);return s}
+async function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
  if(!checkTeams()){toast('Shorten the team names that are over '+(((typeof BingoBoard!=='undefined'&&BingoBoard.TEAM_MAX)||40))+' characters, or tap Trim.',3200);return}
  var teams=G.teams.split('\n').map(function(s){return s.trim()}).filter(Boolean);if(!teams.length){alert('Add at least one team / vehicle name.');return}
+ if(typeof BingoBoard!=='undefined'&&BingoBoard.activeProvider()==='supabase'&&!adminPw()){toast('Enter the generator password first.');showGenerator();return}
+ if(typeof BingoBoard!=='undefined'&&BingoBoard.eventCardCount){
+   try{
+     var counted=await BingoBoard.eventCardCount(G.event,adminPw());
+     var n=(counted&&(counted.data!=null)?+counted.data:(counted&&counted.ok?+counted.data:0))||0;
+     if(!counted||counted.ok===false){if(counted&&counted.status===401||counted&&counted.status===403){toast('Generator password was rejected.');setAdminPw('');showGenerator();return}}
+     else if(n>0){var go=await confirmErase(n,G.event);if(!go)return}
+   }catch(e){}
+ }
  var sigs={},cards=[];var nq=QBANK.length,qix=[];for(var i=0;i<Math.max(nq,1);i++)qix.push(i);for(var i=qix.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),tmp=qix[i];qix[i]=qix[j];qix[j]=tmp}
  var qWarn=teams.length>nq;
+ var mint=(typeof BingoBoard!=='undefined'&&BingoBoard.mintWriteToken)?BingoBoard.mintWriteToken:function(){return rid(16).toLowerCase()+rid(16).toLowerCase()};
  teams.forEach(function(team,ti){var c,tries=0;do{var rng=mulberry((Math.random()*4294967296)>>>0),a=items.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(rng()*(i+1)),tmp=a[i];a[i]=a[j];a[j]=tmp}
    var pick=a.slice(0,need),sig=pick.join('|');tries++}while(sigs[sig]&&tries<100);sigs[sig]=1;
-   var cid=rid(5);cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):'',q:nq?qix[ti%nq]:0})});
+   var cid=rid(5),marks=emptyMarks(G.free),needed=(typeof BingoBoard!=='undefined'&&BingoBoard.squaresNeeded)?BingoBoard.squaresNeeded(G.goal,marks):(G.free?24:25),marked=(typeof BingoBoard!=='undefined'&&BingoBoard.markedCount)?BingoBoard.markedCount(marks):(G.free?1:0);
+   cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):'',q:nq?qix[ti%nq]:0,wt:mint(),wtTest:mint(),needed:needed,marked:marked})});
+ if(typeof BingoBoard!=='undefined'&&BingoBoard.postRegister){
+   var payload={event:G.event,orgKeyHash:G.codeKey?sha256HexStr(G.codeKey):null,cards:cards.map(function(c){return {id:c.id,team:c.team,goal:c.goal,theme:c.theme,needed:c.needed,marked:c.marked,wt:c.wt,wtTest:c.wtTest}})};
+   var reg=await BingoBoard.postRegister(payload,adminPw());
+   if(!reg||!reg.ok){
+     if(reg&&(reg.status===401||reg.status===403)){toast('Generator password was rejected.');setAdminPw('');showGenerator();return}
+     toast('Could not register the cards on the leaderboard. They were not saved.');return;
+   }
+ }
  G.cards=cards;lsSet('xlb:gen',G);renderCards();
  var qw=$('#qBatchWarn');if(qw){qw.classList.toggle('hidden',!qWarn);if(qWarn)qw.textContent='⚠️ You generated '+teams.length+' cards but there are only '+nq+' trivia questions, so some cards will share a first question. Generate fewer cards so each car starts with a unique question.';}
  setTimeout(function(){$('#cardsPanel').scrollIntoView({behavior:'smooth'})},50)}
@@ -393,18 +425,49 @@ function inviteText(c){return '🎄 Your '+c.event+' card for '+c.team+'! Goal: 
 function genAction(a,i){var c=G.cards[i];
  if(a==='share')shareOrCopy({title:c.event+' – '+c.team,text:inviteText(c),url:linkFor(c)});
  else if(a==='copy')copyText(linkFor(c)).then(function(ok){toast(ok?'📋 Link copied for '+c.team:'Copy failed')});
- else if(a==='open')location.hash=cardFrag(c);
- else if(a==='opentest')location.hash=cardFrag(c)+'&qtest=1';
+ else if(a==='open')location.hash=cardFrag(c,c.wt);
+ else if(a==='opentest')location.hash=cardFrag(c,c.wtTest)+'&qtest=1';
  else if(a==='qr'){var u=linkFor(c),svg;var qi=qrInfo(u);try{svg=QR.svg(u,{ecl:u.length>900?0:1})+(qi.ok?'':'<p class="qrwarn">⚠️ This QR is very dense ('+qi.len+' characters) and may not scan. Use Share instead.</p>')}catch(e){svg='<p class="qrwarn">⚠️ Link too long for a QR code ('+u.length+' characters). Use Share instead.</p>'}
   modal('<h2 style="font-size:28px">'+esc(c.team)+'</h2><p class="hint">Scan with the phone camera to open this card</p><div class="qrbox">'+svg+'</div><div class="row"><button class="btn big" data-act="close">Done</button></div>',function(a,m){m.remove()}).dataset.soft=1}}
 async function shareAll(){var t='🎄 '+G.event+' cards (one per car, each family taps their own link):\n\n'+G.cards.map(function(c){return c.team+':\n'+linkFor(c)}).join('\n\n');
  if(navigator.share){try{await navigator.share({title:G.event,text:t});return}catch(e){if(e.name==='AbortError')return}}var ok=await copyText(t);toast(ok?'📋 All links copied!':'Copy failed')}
+
+
+async function unlockGenerator(){
+  var inp=$('#gPw'),err=$('#gPwErr'),pw=inp?String(inp.value||''):'';
+  if(err)err.textContent='';
+  if(!pw){if(err)err.textContent='Enter the generator password.';return}
+  if(typeof BingoBoard!=='undefined'&&BingoBoard.verifyAdmin){
+    try{
+      var r=await BingoBoard.verifyAdmin(pw);
+      if(!r||!r.ok){if(err)err.textContent='That password was not accepted.';return}
+    }catch(e){if(err)err.textContent='Could not reach the leaderboard to check the password.';return}
+  }
+  setAdminPw(pw);if(inp)inp.value='';openGen();
+}
+function wipeAllPrompt(){
+  if(!adminPw()){showGenerator();return}
+  var m=modal('<h2 style="font-size:28px">Clear every event?</h2><p style="font-weight:700">This permanently deletes all leaderboard rows for every event (live and test). Type <b>ERASE</b> to confirm.</p><input id="gEraseType" type="text" autocomplete="off" autocapitalize="characters" placeholder="ERASE" style="width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999"><div id="gEraseErr" class="hint" style="color:#c00;min-height:1.2em"></div><div class="row"><button class="btn big" data-act="go" id="gEraseAllGo">Erase everything</button><button class="btn" data-act="cancel">Cancel</button></div>',
+    async function(a,m){
+      if(a==='cancel')return m.remove();
+      if(a==='go'){
+        var v=(($('#gEraseType',m)||{}).value||'').trim();
+        if(v!=='ERASE'){$('#gEraseErr',m).textContent='Type ERASE in capital letters to confirm.';return}
+        if(typeof BingoBoard!=='undefined'&&BingoBoard.postWipeAll){
+          var r=await BingoBoard.postWipeAll(adminPw());
+          if(!r||!r.ok){$('#gEraseErr',m).textContent=(r&&(r.status===401||r.status===403))?'Password was rejected.':'Could not clear the leaderboard.';if(r&&(r.status===401||r.status===403)){setAdminPw('');m.remove();showGenerator()}return}
+        }
+        m.remove();toast('All leaderboard events were cleared.');
+      }
+    });
+}
 
 // =============== ROUTER ===============
 function show(id){document.querySelectorAll('.screen').forEach(function(s){s.classList.toggle('on',s.id===id)})}
 function route(){var h=location.hash.slice(1),params={};h.split('&').forEach(function(p){var k=p.indexOf('=');if(k>0)params[p.slice(0,k)]=p.slice(k+1)});
  document.querySelectorAll('.modal').forEach(function(m){m.remove()});promptOpen=false;
  if(params.c){try{var c=decodeCard(params.c),v=null,probs=[];if(params.s!==sig('c|'+params.c))probs.push(params.s?'Card details (items, goal, team, etc.) do not match the organizer\'s signature.':'This link has no organizer signature.');
+  if(params.wt)c.wt=String(params.wt).toLowerCase();
   if(params.w){var ww=params.w.split('.');v={m:ww[0],ts:ww[1]};if(params.ws!==sig('w|'+params.c+'|'+params.w))probs.push('The marks or lock-in time were edited.');
    var ts=+ww[1];if(!(ts>0)||(c.ct&&ts<c.ct-300000)||ts>Date.now()+300000)probs.push('The lock-in time is impossible for this card.')}
   openCard(c,v,probs);commit.wasWin=!!goalResult();return}catch(e){console.error(e);alert('Sorry, this bingo card link looks broken or incomplete. Ask the organizer to resend it.')}}
@@ -418,7 +481,9 @@ document.addEventListener('DOMContentLoaded',function(){
  $('#grid').addEventListener('contextmenu',function(e){e.preventDefault()});
  $('#btnLock').addEventListener('click',function(){promptOpen=false;lockPrompt()});
  $('#btnCert').addEventListener('click',function(){showCert(false)});var btnBoard=$('#btnBoard');if(btnBoard)btnBoard.addEventListener('click',function(){if(C)openLeaderboard(C.event,qTestMode())});$('#btnMenu').addEventListener('click',showMenu);$('#btnHelp').addEventListener('click',showHelp);var gBoard=$('#gBoard');if(gBoard)gBoard.addEventListener('click',function(){readGen();openLeaderboard(G.event,false)});
- $('#gGen').addEventListener('click',generate);$('#gReset').addEventListener('click',function(){if(confirm('Replace the item list with the default list?')){$('#gItems').value=DEFAULT_ITEMS.join('\n');itemCount();readGen()}});
+ var gPwGo=$('#gPwGo');if(gPwGo)gPwGo.addEventListener('click',unlockGenerator);var gPw=$('#gPw');if(gPw)gPw.addEventListener('keydown',function(e){if(e.key==='Enter')unlockGenerator()});
+ var gWipe=$('#gWipeAll');if(gWipe)gWipe.addEventListener('click',wipeAllPrompt);
+ $('#gGen').addEventListener('click',function(){generate()});$('#gReset').addEventListener('click',function(){if(confirm('Replace the item list with the default list?')){$('#gItems').value=DEFAULT_ITEMS.join('\n');itemCount();readGen()}});
  $('#gItems').addEventListener('input',itemCount);$('#gCode').addEventListener('change',function(){readGen();itemCount()});$('#gCodeClear').addEventListener('click',function(){delete G.codeKey;$('#gCode').value='';lsSet('xlb:gen',G);codeUI();itemCount();toast('Organizer code removed for new cards')});$('#gFree').addEventListener('change',function(){itemCount();readGen()});
  ['#gEvent','#gTeams','#gGoal','#gTheme','#gBase','#gItems'].forEach(function(s){$(s).addEventListener('change',function(){readGen();if(s==='#gTheme')setTheme(G.theme==='random'?'vacation':G.theme);if(s==='#gTeams'||s==='#gEvent')checkTeams()})});
  var gTeams=$('#gTeams');if(gTeams)gTeams.addEventListener('input',checkTeams);
@@ -449,5 +514,5 @@ window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard
   return {n:bank.length,test:qTestMode(),attempt:k,start:C&&C.q,idx:idx,wrapped:k>=n,label:lab}},
  get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qAttempt(){return S&&S.qAttempt},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
- simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,cheerTime:cheerTime,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup,queueBoardReport:queueBoardReport,boardWriteKey:boardWriteKey,openLeaderboard:openLeaderboard,squaresNeeded:function(g,m){return (typeof BingoBoard!=='undefined')?BingoBoard.squaresNeeded(g,m):null},checkTeams:checkTeams,trimTeams:trimTeams,teamLines:teamLines,generate:generate};
+ simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,fmtLocal:fmtLocal,fmtUtc:fmtUtc,cheerTime:cheerTime,adminPw:function(){return !!adminPw()},defaultBase:defaultBase,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup,queueBoardReport:queueBoardReport,boardWriteKey:boardWriteKey,openLeaderboard:openLeaderboard,squaresNeeded:function(g,m){return (typeof BingoBoard!=='undefined')?BingoBoard.squaresNeeded(g,m):null},checkTeams:checkTeams,trimTeams:trimTeams,teamLines:teamLines,generate:generate};
 })();

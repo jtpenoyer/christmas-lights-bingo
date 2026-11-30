@@ -251,10 +251,32 @@ body.boardpage .bgpat,body.boardpage .snow{position:fixed}
 #card.short #btnBoard{padding:6px 6px;font-size:12px}
 #card.short .footer{gap:4px}
 #card.land .footer #btnBoard,#card.land .footer #btnMenu,#card.land .footer #btnHelp{padding:7px 8px}
+
+#genGate{flex-direction:column}
+#gPw{width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999;box-sizing:border-box}
+.boardsync{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;background:rgba(40,10,10,.88);color:#fff;font-size:12px;font-weight:700;letter-spacing:.02em;padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;white-space:nowrap}
+.boardsync.hidden{display:none}
+#gWipeAll{font-size:14px}
 </style>
 </head>
 <body data-theme="sweater" data-bingo="a">
 <div id="app">
+ <section id="genGate" class="screen">
+  <div class="bgpat"></div><div class="snow"></div>
+  <div class="lights"></div>
+  <div class="genscroll"><div class="gwrap">
+   <h1 class="gtitle">🎄 Christmas Lights Bingo 🎄</h1>
+   <div class="gsub">Card Generator</div>
+   <div class="panel" id="gPwPanel">
+    <h3>Organizer password</h3>
+    <p class="hint">This page makes and registers cards for an event. Play links and the leaderboard stay public; the password is only required to generate or erase cards.</p>
+    <label for="gPw">Password</label>
+    <input id="gPw" type="password" autocomplete="current-password" placeholder="Generator password">
+    <div id="gPwErr" class="hint" style="color:#c00;min-height:1.2em"></div>
+    <div class="row" style="margin-top:12px"><button class="btn big" type="button" id="gPwGo">Unlock generator</button></div>
+   </div>
+  </div></div>
+ </section>
  <section id="gen" class="screen">
   <div class="bgpat"></div><div class="snow"></div>
   <div class="lights"></div>
@@ -290,6 +312,8 @@ body.boardpage .bgpat,body.boardpage .snow{position:fixed}
     <label for="gBase">Link address of this app (where it is hosted)</label><input id="gBase" type="url">
     <div id="fileWarn" class="warn hidden">⚠️ You opened this app as a local file. Links made from a file only work on this device. Put index.html on a web host (GitHub Pages, Netlify, etc.) and paste that address above.</div>
     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn big" id="gGen" style="font-size:19px">🎁 Generate unique cards</button><button class="btn" id="gPreview">👀 Preview a card</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn" type="button" id="gWipeAll">🗑️ Clear all events from the leaderboard</button></div>
+    <div class="hint">Clearing every event requires the generator password and typing ERASE to confirm.</div>
    </div>
    <div class="panel hidden" id="cardsPanel">
     <h3>4. Send them out 📬</h3>
@@ -323,6 +347,7 @@ body.boardpage .bgpat,body.boardpage .snow{position:fixed}
  </section>
 </div>
 <div id="toast" class="toast hidden"></div>
+<div id="boardSyncFail" class="boardsync hidden">board sync failed</div>
 <script>/* Tiny QR Code generator (byte mode, ECC L/M/Q/H, versions 1-40). Based on the public algorithm by Project Nayuki (MIT). */
 var QR=(function(){
 var ECW=[[-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
@@ -428,11 +453,16 @@ var EVENT_MAX=120;
 var EVENT_INPUT_MAX=60; /* year+family field; plus " Christmas Lights" stays <= EVENT_MAX */
 var THEME_MAX=20;
 var CARD_ID_MAX=16;
-var WK_LEN=16;
+var WK_LEN=32; /* random write token; not the &s= signature */
 var PAYLOAD_MAX=2000;
+var RATE_MAX=8;
+var RATE_WINDOW_MS=10000;
+var LOCK_MIN_MS=1577836800000; /* 2020-01-01 UTC */
+var LOCK_FUTURE_MS=3600000;
 var QUEUE_KEY='xlb:board:queue';
 var DEMO_KEY='xlb:board:demo';
-var WK_RE=/^[0-9a-f]{16}$/;
+var WT_RE=/^[0-9a-f]{32}$/;
+var WK_RE=WT_RE; /* alias: tests and older names */
 var ID_RE=/^[A-Za-z0-9]{1,16}$/;
 
 function codePointCount(s){return Array.from(String(s==null?'':s)).length}
@@ -466,13 +496,59 @@ function sanitizePayload(p){
   p.needed=clampInt(p.needed,0,25);
   p.marked=clampInt(p.marked,0,25);
   p.locked=!!p.locked;
-  p.lockMs=(p.locked&&+p.lockMs>0)?+p.lockMs:null;
-  p.updatedMs=+p.updatedMs||Date.now();
+  p.lockMs=(p.locked&&+p.lockMs>0)?secMs(+p.lockMs):null;
+  p.updatedMs=secMs(+p.updatedMs||Date.now());
   p.theme=clipTheme(p.theme);
   p.test=!!p.test;
   return p;
 }
-function isFatalClientError(status){return status>=400&&status<500&&status!==408&&status!==429}
+function secMs(n){n=+n;if(!isFinite(n))return null;return Math.floor(n/1000)*1000}
+function isAuthError(status){return status===401||status===403}
+function isRateLimited(status,error){return status===429||(status===400&&/rate limited/i.test(String(error||'')))}
+function isFatalClientError(status,error){
+  if(isAuthError(status)||isRateLimited(status,error)||status===408)return false;
+  return status>=400&&status<500;
+}
+function pad2(n){return (n<10?'0':'')+n}
+function zoneLabel(d){
+  try{
+    var parts=new Intl.DateTimeFormat(undefined,{timeZoneName:'short'}).formatToParts(d instanceof Date?d:new Date(d));
+    var z=parts.filter(function(x){return x.type==='timeZoneName'}).map(function(x){return x.value})[0];
+    return z||'';
+  }catch(e){return ''}
+}
+function fmtClock(ms,withZone){
+  if(!ms)return '';
+  var d=new Date(+ms);
+  if(isNaN(+d))return '';
+  try{
+    var opts={hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'};
+    if(withZone)opts.timeZoneName='short';
+    return new Intl.DateTimeFormat(undefined,opts).format(d);
+  }catch(e){
+    var t=pad2(d.getHours())+':'+pad2(d.getMinutes())+':'+pad2(d.getSeconds());
+    if(withZone){var z=zoneLabel(d);if(z)t+=' '+z}
+    return t;
+  }
+}
+function fmtLocal(d){
+  d=d instanceof Date?d:new Date(d);
+  if(isNaN(+d))return '';
+  try{return new Intl.DateTimeFormat(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(d)}
+  catch(e){return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' '+fmtClock(+d,true)}
+}
+function fmtUtc(d){
+  d=d instanceof Date?d:new Date(d);
+  if(isNaN(+d))return '';
+  return d.getUTCFullYear()+'-'+pad2(d.getUTCMonth()+1)+'-'+pad2(d.getUTCDate())+' '+pad2(d.getUTCHours())+':'+pad2(d.getUTCMinutes())+':'+pad2(d.getUTCSeconds())+' UTC';
+}
+function mintWriteToken(){
+  var a=new Uint8Array(16),i,s='';
+  try{if(typeof crypto!=='undefined'&&crypto.getRandomValues)crypto.getRandomValues(a);else throw 0}
+  catch(e){for(i=0;i<16;i++)a[i]=Math.floor(Math.random()*256)}
+  for(i=0;i<16;i++)s+=(a[i]<16?'0':'')+a[i].toString(16);
+  return s;
+}
 
 
 function eventName(event){var s=String(event||'').trim();return s||DEFAULT_EVENT}
@@ -507,7 +583,9 @@ function rankTeams(rows){
     if(al!==bl)return bl-al;
     if(al&&bl){
       var at=+(a.lockMs||0),bt=+(b.lockMs||0);
-      if(at!==bt)return at-bt;
+      var aOk=at>0,bOk=bt>0;
+      if(aOk!==bOk)return aOk? -1:1; /* timed locks beat a missing/zero time */
+      if(aOk&&at!==bt)return at-bt;
       return String(a.team||'').localeCompare(String(b.team||''));
     }
     var an=+a.needed,bn=+b.needed;
@@ -534,7 +612,8 @@ function publicRow(row){
     lockMs:row.lockMs==null&&row.lock_ms==null?null:+(row.lockMs||row.lock_ms),
     updatedMs:+(row.updatedMs||row.updated_ms||0),
     theme:row.theme||'',
-    test:!!row.test
+    test:!!row.test,
+    receivedAt:row.receivedAt||row.received_at||null
   };
 }
 
@@ -542,50 +621,135 @@ function lsGet(k,d){try{if(typeof localStorage==='undefined')return d;var v=loca
 function lsSet(k,v){try{if(typeof localStorage==='undefined')return;localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 
 /* ---- in-memory / demo store with the same write rules as board.sql ---- */
+function rowKey(eventKey,id,test){return String(eventKey)+'\0'+String(id)+'\0'+(test?'1':'0')}
+function findRow(rows,eventKey,id,test){
+  var k=rowKey(eventKey,id,test),i;
+  for(i=0;i<rows.length;i++)if(rowKey(rows[i].eventKey,rows[i].id,rows[i].test)===k)return i;
+  return -1;
+}
+
 function makeStore(seed){
   var rows=seed?seed.slice():[];
-  function keyOf(id,test){return String(id)+'\0'+(test?'1':'0')}
-  function find(id,test){var k=keyOf(id,test),i;for(i=0;i<rows.length;i++)if(keyOf(rows[i].id,rows[i].test)===k)return i;return -1}
   return {
     _rows:rows,
     list:function(event,test){
       var ek=eventKey(event),want=!!test;
       return rankTeams(rows.filter(function(r){return r.eventKey===ek&&!!r.test===want}).map(publicRow));
     },
-    /* Apply a report. Returns {ok, status, row?, error}. Never echoes wk. */
-    upsert:function(payload,wk){return applyReport(rows,payload,wk)}
+    eventCardCount:function(event){
+      var ev=eventName(event),ek=eventKey(ev),seen={},n=0,i,r;
+      for(i=0;i<rows.length;i++){
+        r=rows[i];
+        if(r.seed)continue;
+        if(r.eventKey===ek&&r.event===ev&&!seen[r.id]){seen[r.id]=1;n++}
+      }
+      return n;
+    },
+    register:function(payload){return registerCards(rows,payload)},
+    upsert:function(payload,wt){return applyReport(rows,payload,wt)},
+    reset:function(payload,orgKey,pw){return resetCard(rows,payload,orgKey,pw)},
+    wipeEvent:function(event){
+      var ev=eventName(event),ek=eventKey(ev),kept=[],i,n=0;
+      for(i=0;i<rows.length;i++){
+        if(rows[i].eventKey===ek&&rows[i].event===ev&&!rows[i].seed){n++;continue}
+        kept.push(rows[i]);
+      }
+      rows.length=0;for(i=0;i<kept.length;i++)rows.push(kept[i]);
+      return {ok:true,status:200,removed:n};
+    },
+    wipeAll:function(){
+      var n=0,kept=[],i;
+      for(i=0;i<rows.length;i++){if(rows[i].seed)kept.push(rows[i]);else n++}
+      rows.length=0;for(i=0;i<kept.length;i++)rows.push(kept[i]);
+      return {ok:true,status:200,removed:n};
+    }
   };
 }
 
-function applyReport(rows,payload,wk){
+function registerCards(rows,payload){
+  payload=payload&&typeof payload==='object'?payload:{};
+  var ev=clipEvent(payload.event),ek=eventKey(ev),cards=payload.cards||[],org=payload.orgKeyHash||null,i,c,marks,needed,marked,wt,wtt,now=Date.now();
+  if(!ev)return {ok:false,status:400,error:'bad event'};
+  /* wipe previous registered (non-seed) cards for this event */
+  for(i=rows.length-1;i>=0;i--)if(rows[i].eventKey===ek&&rows[i].event===ev&&!rows[i].seed)rows.splice(i,1);
+  for(i=0;i<cards.length;i++){
+    c=cards[i]||{};
+    wt=String(c.wt||'').toLowerCase();wtt=String(c.wtTest||'').toLowerCase();
+    if(!ID_RE.test(String(c.id||'')))return {ok:false,status:400,error:'bad card id'};
+    if(!WT_RE.test(wt)||!WT_RE.test(wtt)||wt===wtt)return {ok:false,status:400,error:'bad write token'};
+    needed=clampInt(c.needed!=null?c.needed:25,0,25);
+    marked=clampInt(c.marked!=null?c.marked:0,0,25);
+    function stub(test,token){
+      return {
+        id:String(c.id),team:clipTeam(c.team),event:ev,eventKey:ek,
+        goal:GOAL_IDS.indexOf(c.goal)>=0?c.goal:'line',needed:needed,marked:marked,
+        locked:false,lockMs:null,updatedMs:0,theme:clipTheme(c.theme||''),
+        test:!!test,wt:token,orgKeyHash:org,registeredAt:now,receivedAt:null,
+        writeWindowStart:null,writesInWindow:0,registered:true
+      };
+    }
+    rows.push(stub(false,wt));
+    rows.push(stub(true,wtt));
+  }
+  return {ok:true,status:201,count:cards.length};
+}
+
+function applyReport(rows,payload,wt){
   payload=sanitizePayload(payload);
-  var err=validatePayload(payload,wk);
+  var err=validatePayload(payload,wt);
   if(err)return {ok:false,status:400,error:err};
-  var test=!!payload.test,id=String(payload.id),i,existing=null,idx=-1;
-  for(i=0;i<rows.length;i++)if(rows[i].id===id&&!!rows[i].test===test){idx=i;existing=rows[i];break}
-  if(existing && existing.wk!==wk)return {ok:false,status:403,error:'not your card'};
+  var test=!!payload.test,id=String(payload.id),ek=eventKey(payload.event);
+  var idx=findRow(rows,ek,id,test),existing=idx>=0?rows[idx]:null;
+  if(!existing)return {ok:false,status:403,error:'not registered'};
+  if(existing.wt!==wt)return {ok:false,status:403,error:'not your card'};
+  var now=Date.now(),lockMs=payload.locked?secMs(payload.lockMs):null,updated=secMs(payload.updatedMs||now);
+  if(payload.locked){
+    if(!(lockMs>0))return {ok:false,status:400,error:'bad lock time'};
+    if(lockMs<LOCK_MIN_MS||lockMs>now+LOCK_FUTURE_MS)return {ok:false,status:400,error:'bad lock time'};
+    if(existing.registeredAt&&lockMs<existing.registeredAt-300000)return {ok:false,status:400,error:'bad lock time'};
+  }
+  if(existing.locked){
+    if(!payload.locked)return {ok:false,status:400,error:'already locked'};
+    if(existing.lockMs!==lockMs)return {ok:false,status:400,error:'lock time is fixed'};
+  }
+  if(!(updated>=coalesceNum(existing.updatedMs,0)))return {ok:false,status:400,error:'updated_ms not monotonic'};
+  if(existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS){
+    if((existing.writesInWindow||0)>=RATE_MAX)return {ok:false,status:429,error:'rate limited'};
+  }
   var row={
-    id:id,
-    team:payload.team,
-    event:payload.event,
-    eventKey:eventKey(payload.event),
-    goal:payload.goal,
-    needed:+payload.needed,
-    marked:+payload.marked,
+    id:id,team:payload.team,event:payload.event,eventKey:ek,goal:payload.goal,
+    needed:+payload.needed,marked:+payload.marked,
     locked:!!payload.locked,
-    lockMs:payload.locked?(+payload.lockMs||null):null,
-    updatedMs:+payload.updatedMs||Date.now(),
-    theme:payload.theme,
-    test:test,
-    wk:wk
+    lockMs:existing.locked?existing.lockMs:lockMs,
+    updatedMs:updated,theme:payload.theme,test:test,wt:existing.wt,
+    orgKeyHash:existing.orgKeyHash,registeredAt:existing.registeredAt,
+    receivedAt:now,registered:true,seed:existing.seed,
+    writeWindowStart:(existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS)?existing.writeWindowStart:now,
+    writesInWindow:(existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS)?(existing.writesInWindow||0)+1:1
   };
-  if(idx>=0)rows[idx]=row;else rows.push(row);
-  return {ok:true,status:existing?200:201,row:publicRow(row)};
+  rows[idx]=row;
+  return {ok:true,status:200,row:publicRow(row)};
+}
+function coalesceNum(n,d){n=+n;return isFinite(n)?n:d}
+
+function resetCard(rows,payload,orgKey,pw){
+  payload=payload||{};
+  var ev=clipEvent(payload.event),ek=eventKey(ev),id=String(payload.id||''),test=!!payload.test;
+  var idx=findRow(rows,ek,id,test),row;
+  if(idx<0)return {ok:false,status:403,error:'not registered'};
+  row=rows[idx];
+  var admin=!!pw; /* demo/mock: a non-empty pw is treated as already-verified by the caller */
+  if(!admin){
+    if(!row.orgKeyHash||!orgKey||row.orgKeyHash!==orgKey)return {ok:false,status:403,error:'bad organizer code'};
+  }
+  row.locked=false;row.lockMs=null;row.receivedAt=Date.now();
+  rows[idx]=row;
+  return {ok:true,status:200,row:publicRow(row)};
 }
 
-function validatePayload(p,wk){
+function validatePayload(p,wt){
   if(!p||typeof p!=='object')return 'missing payload';
-  if(!WK_RE.test(String(wk||'')))return 'bad write key';
+  if(!WT_RE.test(String(wt||'')))return 'bad write token';
   if(!ID_RE.test(String(p.id||'')))return 'bad card id';
   if(!p.team||codePointCount(String(p.team).trim())<1||codePointCount(String(p.team).trim())>TEAM_MAX)return 'bad team';
   if(!p.event||codePointCount(String(p.event).trim())<1||codePointCount(String(p.event).trim())>EVENT_MAX)return 'bad event';
@@ -594,7 +758,7 @@ function validatePayload(p,wk){
   if(!(p.needed>=0&&p.needed<=25)||p.needed!==(p.needed|0))return 'bad needed';
   if(!(p.marked>=0&&p.marked<=25)||p.marked!==(p.marked|0))return 'bad marked';
   if(typeof p.locked!=='boolean'&&p.locked!==0&&p.locked!==1)return 'bad locked';
-  if(p.locked&&p.lockMs!=null&&!(+p.lockMs>0))return 'bad lock time';
+  if(p.locked&&!(+p.lockMs>0))return 'bad lock time';
   if(p.items!=null||p.marks!=null||p.question!=null||p.q!=null||p.trivia!=null)return 'forbidden field';
   if(JSON.stringify(p).length>PAYLOAD_MAX)return 'too large';
   return null;
@@ -619,7 +783,7 @@ function demoSeed(event,test){
     rows.push({
       id:t.id,team:t.team,event:ev,eventKey:eventKey(ev),goal:t.goal,
       needed:t.needed,marked:t.marked,locked:!!t.locked,lockMs:t.lockMs||null,
-      updatedMs:now-i*15000,theme:t.theme,test:!!test,wk:'0000000000000000'
+      updatedMs:now-i*15000,theme:t.theme,test:!!test,wt:new Array(33).join('0'),seed:true,registeredAt:now-86400000,lockMs:t.lockMs?secMs(t.lockMs):null
     });
   }
   return rows;
@@ -643,23 +807,33 @@ function demoBucket(event,test){
 }
 
 /* ---- adapters ---- */
-function httpReport(base,anon,payload,wk){
-  return fetch(String(base).replace(/\/$/,'')+'/rest/v1/rpc/report_card',{
-    method:'POST',
-    headers:{
-      'Content-Type':'application/json',
-      'apikey':anon||'local',
-      'Authorization':'Bearer '+(anon||'local'),
-      'Prefer':'return=minimal'
-    },
-    body:JSON.stringify({payload:payload,wk:wk})
+function httpHeaders(anon){
+  return {
+    'Content-Type':'application/json',
+    'apikey':anon||'local',
+    'Authorization':'Bearer '+(anon||'local'),
+    'Prefer':'return=minimal'
+  };
+}
+function httpRpc(base,anon,name,body){
+  return fetch(String(base).replace(/\/$/,'')+'/rest/v1/rpc/'+name,{
+    method:'POST',headers:httpHeaders(anon),body:JSON.stringify(body)
   }).then(function(res){
-    if(res.ok)return {ok:true,status:res.status};
-    return res.text().then(function(t){return {ok:false,status:res.status,error:t||('http '+res.status)}});
+    return res.text().then(function(t){
+      if(res.ok){
+        var data=null;
+        if(t){try{data=JSON.parse(t)}catch(e){data=t}}
+        return {ok:true,status:res.status,data:data};
+      }
+      return {ok:false,status:res.status,error:t||('http '+res.status)};
+    });
   });
 }
+function httpReport(base,anon,payload,wt){
+  return httpRpc(base,anon,'report_card',{payload:payload,wt:wt});
+}
 function httpList(base,anon,event,test){
-  var u=String(base).replace(/\/$/,'')+'/rest/v1/board?event=eq.'+encodeURIComponent(eventName(event))+'&test=eq.'+(test?'true':'false')+'&select=card_id,event,event_key,team,goal,needed,marked,locked,lock_ms,updated_ms,theme,test';
+  var u=String(base).replace(/\/$/,'')+'/rest/v1/board?event=eq.'+encodeURIComponent(eventName(event))+'&test=eq.'+(test?'true':'false')+'&select=card_id,event,event_key,team,goal,needed,marked,locked,lock_ms,updated_ms,theme,test,received_at';
   return fetch(u,{headers:{'apikey':anon||'local','Authorization':'Bearer '+(anon||'local')}}).then(function(res){
     if(!res.ok)return Promise.reject(new Error('list failed '+res.status));
     return res.json();
@@ -668,7 +842,7 @@ function httpList(base,anon,event,test){
       return publicRow({
         id:r.card_id||r.id,team:r.team,event:r.event,eventKey:r.event_key||r.eventKey,
         goal:r.goal,needed:r.needed,marked:r.marked,locked:r.locked,
-        lockMs:r.lock_ms,updatedMs:r.updated_ms,theme:r.theme,test:r.test
+        lockMs:r.lock_ms,updatedMs:r.updated_ms,theme:r.theme,test:r.test,receivedAt:r.received_at
       });
     }));
   });
@@ -685,32 +859,143 @@ function listBoard(event,test){
   var c=config(),p=activeProvider();
   if(p==='supabase')return httpList(c.supabaseUrl,c.supabaseAnonKey,event,test);
   if(p==='mock')return httpList(c.mockUrl,c.supabaseAnonKey||'local',event,test);
-  return Promise.resolve(demoBucket(event,test).list());
+  return Promise.resolve(demoList(event,test));
+}
+function demoList(event,test){
+  var all=lsGet(DEMO_KEY,{});
+  var ev=eventName(event),ek=eventKey(ev),want=!!test,rows=[],i,r,seen={};
+  if(!(all._all||[]).length&&eventName(event)===DEFAULT_EVENT){
+    /* first open of the default event in demo: show the sample roster */
+    return rankTeams(demoSeed(event,test).map(publicRow));
+  }
+  for(i=0;i<(all._all||[]).length;i++){
+    r=all._all[i];
+    if(r.eventKey===ek&&!!r.test===want){rows.push(publicRow(r));seen[r.id]=1}
+  }
+  if(!rows.length&&eventName(event)===DEFAULT_EVENT){
+    return rankTeams(demoSeed(event,test).map(publicRow));
+  }
+  return rankTeams(rows);
 }
 
-function postReport(payload,wk){
+function postReport(payload,wt){
   var c=config(),p=activeProvider();
-  if(p==='supabase')return httpReport(c.supabaseUrl,c.supabaseAnonKey,payload,wk);
-  if(p==='mock')return httpReport(c.mockUrl,c.supabaseAnonKey||'local',payload,wk);
+  if(p==='supabase')return httpReport(c.supabaseUrl,c.supabaseAnonKey,payload,wt);
+  if(p==='mock')return httpReport(c.mockUrl,c.supabaseAnonKey||'local',payload,wt);
   try{
-    var r=demoBucket(payload.event,payload.test).upsert(payload,wk);
-    return Promise.resolve(r);
+    return Promise.resolve(demoStore().upsert(payload,wt));
   }catch(e){return Promise.resolve({ok:false,status:0,error:String(e&&e.message||e)})}
+}
+
+function demoStore(){
+  var all=lsGet(DEMO_KEY,{});
+  if(!all._all)all._all=[];
+  return {
+    upsert:function(payload,wt){
+      var r=applyReport(all._all,payload,wt);
+      if(r.ok)lsSet(DEMO_KEY,all);
+      return r;
+    },
+    register:function(payload){
+      var r=registerCards(all._all,payload);
+      if(r.ok)lsSet(DEMO_KEY,all);
+      return r;
+    },
+    eventCardCount:function(event){
+      var ev=eventName(event),ek=eventKey(ev),seen={},n=0,i,row;
+      for(i=0;i<(all._all||[]).length;i++){
+        row=all._all[i];
+        if(row.seed)continue;
+        if(row.eventKey===ek&&row.event===ev&&!seen[row.id]){seen[row.id]=1;n++}
+      }
+      return n;
+    },
+    reset:function(payload,orgKey,pw){
+      var r=resetCard(all._all,payload,orgKey,pw);
+      if(r.ok)lsSet(DEMO_KEY,all);
+      return r;
+    },
+    wipeEvent:function(event){
+      var ev=eventName(event),ek=eventKey(ev),kept=[],i,n=0;
+      for(i=0;i<(all._all||[]).length;i++){
+        if(all._all[i].eventKey===ek&&all._all[i].event===ev&&!all._all[i].seed){n++;continue}
+        kept.push(all._all[i]);
+      }
+      all._all=kept;lsSet(DEMO_KEY,all);
+      return {ok:true,status:200,removed:n};
+    },
+    wipeAll:function(){
+      var kept=[],n=0,i;
+      for(i=0;i<(all._all||[]).length;i++){if(all._all[i].seed)kept.push(all._all[i]);else n++}
+      all._all=kept;lsSet(DEMO_KEY,all);
+      return {ok:true,status:200,removed:n};
+    }
+  };
+}
+
+function verifyAdmin(pw){
+  var c=config(),p=activeProvider();
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'verify_admin',{p_pw:pw});
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','verify_admin',{p_pw:pw});
+  /* demo: UI may unlock with any non-empty password; the live DB still enforces it */
+  return Promise.resolve({ok:!!String(pw||'').length,status:!!String(pw||'').length?200:401,error:pw?'':'bad password'});
+}
+function eventCardCount(event,pw){
+  var c=config(),p=activeProvider();
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'event_card_count',{p_event:eventName(event),p_pw:pw});
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','event_card_count',{p_event:eventName(event),p_pw:pw});
+  return Promise.resolve({ok:true,status:200,data:demoStore().eventCardCount(event)});
+}
+function postRegister(payload,pw){
+  var c=config(),p=activeProvider();
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'register_cards',{p_payload:payload,p_pw:pw});
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','register_cards',{p_payload:payload,p_pw:pw});
+  return Promise.resolve(demoStore().register(payload));
+}
+function postWipeEvent(event,pw){
+  var c=config(),p=activeProvider();
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'wipe_event',{p_event:eventName(event),p_pw:pw});
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','wipe_event',{p_event:eventName(event),p_pw:pw});
+  return Promise.resolve(demoStore().wipeEvent(event));
+}
+function postWipeAll(pw){
+  var c=config(),p=activeProvider();
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'wipe_all',{p_pw:pw});
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','wipe_all',{p_pw:pw});
+  return Promise.resolve(demoStore().wipeAll());
+}
+function postResetCard(payload,orgKey,pw){
+  var c=config(),p=activeProvider();
+  var body={p_payload:payload,p_org_key:orgKey||null,p_pw:pw||null};
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'reset_card',body);
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','reset_card',body);
+  return Promise.resolve(demoStore().reset(payload,orgKey,pw));
 }
 
 /* ---- offline queue: never throws into the card UI ---- */
 function readQueue(){var q=lsGet(QUEUE_KEY,[]);return Array.isArray(q)?q:[]}
 function writeQueue(q){lsSet(QUEUE_KEY,q)}
 
-function enqueue(payload,wk){
+function enqueue(payload,wt){
   try{
-    var q=readQueue(),i,item={payload:payload,wk:wk,tries:0,queuedMs:Date.now()};
+    var q=readQueue(),i,item={payload:payload,wt:wt,wk:wt,tries:0,queuedMs:Date.now(),nextTry:0};
     for(i=0;i<q.length;i++)if(q[i]&&q[i].payload&&q[i].payload.id===payload.id&&!!q[i].payload.test===!!payload.test){q[i]=item;writeQueue(q);return}
     q.push(item);writeQueue(q);
   }catch(e){}
 }
 
-var flushing=false;
+var flushing=false,authFailCount=0,syncListeners=[];
+function onSyncStatus(fn){if(typeof fn==='function')syncListeners.push(fn)}
+function setSyncStatus(state,detail){
+  try{for(var i=0;i<syncListeners.length;i++)syncListeners[i](state,detail)}catch(e){}
+  try{
+    if(typeof document==='undefined')return;
+    var el=document.getElementById('boardSyncFail');
+    if(!el)return;
+    if(state==='auth-fail'){el.classList.remove('hidden');el.textContent='board sync failed'}
+    else el.classList.add('hidden');
+  }catch(e){}
+}
 function flushQueue(){
   if(flushing)return Promise.resolve();
   flushing=true;
@@ -718,11 +1003,28 @@ function flushQueue(){
   function next(){
     if(!q.length){writeQueue(q);flushing=false;return Promise.resolve()}
     var item=q[0];
-    return postReport(item.payload,item.wk).then(function(r){
-      if(r&&r.ok){q.shift();writeQueue(q);return next()}
-      if(r&&isFatalClientError(r.status)){
+    if(item.nextTry&&Date.now()<item.nextTry){flushing=false;return Promise.resolve()}
+    return postReport(item.payload,item.wt||item.wk).then(function(r){
+      if(r&&r.ok){
+        authFailCount=0;setSyncStatus('ok');
+        q.shift();writeQueue(q);return next();
+      }
+      if(r&&isRateLimited(r.status,r.error)){
+        item.tries=(item.tries||0)+1;
+        item.nextTry=Date.now()+Math.min(30000,2000*Math.pow(2,Math.min(item.tries,4)));
+        writeQueue(q);flushing=false;return;
+      }
+      if(r&&isAuthError(r.status)){
+        authFailCount=(authFailCount||0)+1;
+        item.tries=(item.tries||0)+1;
+        item.nextTry=Date.now()+Math.min(60000,5000*Math.pow(2,Math.min(item.tries,4)));
+        if(authFailCount>=2)setSyncStatus('auth-fail',r.status);
+        writeQueue(q);flushing=false;return;
+      }
+      if(r&&isFatalClientError(r.status,r.error)){
         try{console.warn('Leaderboard report dropped after a validation error ('+r.status+'): '+(r.error||'rejected')+' (card '+(item.payload&&item.payload.id||'')+')')}catch(e){}
-        q.shift();writeQueue(q);return next()}
+        q.shift();writeQueue(q);return next();
+      }
       item.tries=(item.tries||0)+1;
       writeQueue(q);
       flushing=false;
@@ -737,8 +1039,8 @@ function reportProgress(card,state,opts){
     if(opts&&opts.verify)return;
     if(opts&&opts.tamper)return;
     var test=!!(opts&&opts.test);
-    var wk=String((opts&&opts.wk)||'');
-    if(!WK_RE.test(wk))return;
+    var wt=String((opts&&opts.wt)||(opts&&opts.wk)||'');
+    if(!WT_RE.test(wt))return;
     var payload=sanitizePayload({
       id:String(card.id||''),
       team:card.team,
@@ -747,13 +1049,13 @@ function reportProgress(card,state,opts){
       needed:squaresNeeded(card.goal,state.marks),
       marked:markedCount(state.marks),
       locked:!!state.locked,
-      lockMs:state.locked&&state.locked.ms?+state.locked.ms:null,
-      updatedMs:Date.now(),
+      lockMs:state.locked&&state.locked.ms?secMs(+state.locked.ms):null,
+      updatedMs:secMs(Date.now()),
       theme:(state.theme||card.theme||''),
       test:test
     });
     if(!payload.team||!ID_RE.test(payload.id))return;
-    enqueue(payload,wk);
+    enqueue(payload,wt);
     flushQueue();
   }catch(e){}
 }
@@ -779,12 +1081,6 @@ function boardUrl(event,test){
   }catch(e){return 'leaderboard.html?event='+encodeURIComponent(eventName(event))+(test?'&test=1':'')}
 }
 
-function fmtClock(ms){
-  if(!ms)return '';
-  try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'}).format(new Date(+ms))}
-  catch(e){var d=new Date(+ms),h=d.getHours(),ap=h>=12?'PM':'AM';h=h%12||12;function z(n){return (n<10?'0':'')+n}return h+':'+z(d.getMinutes())+':'+z(d.getSeconds())+' '+ap}
-}
-
 function goalName(id){
   return ({line:'Single Line',two:'Two Lines',three:'Three Lines',corners:'Four Corners',x:'The Big X',plus:'Plus Sign',frame:'Picture Frame',blackout:'Blackout'})[id]||id||'Single Line';
 }
@@ -792,7 +1088,8 @@ function goalName(id){
 var api={
   DEFAULT_EVENT:DEFAULT_EVENT,
   TEAM_MAX:TEAM_MAX,EVENT_MAX:EVENT_MAX,EVENT_INPUT_MAX:EVENT_INPUT_MAX,THEME_MAX:THEME_MAX,CARD_ID_MAX:CARD_ID_MAX,WK_LEN:WK_LEN,PAYLOAD_MAX:PAYLOAD_MAX,
-  codePointCount:codePointCount,truncateTo:truncateTo,clipTeam:clipTeam,clipEvent:clipEvent,clipTheme:clipTheme,sanitizePayload:sanitizePayload,isFatalClientError:isFatalClientError,
+  RATE_MAX:RATE_MAX,RATE_WINDOW_MS:RATE_WINDOW_MS,LOCK_MIN_MS:LOCK_MIN_MS,
+  codePointCount:codePointCount,truncateTo:truncateTo,clipTeam:clipTeam,clipEvent:clipEvent,clipTheme:clipTheme,sanitizePayload:sanitizePayload,isFatalClientError:isFatalClientError,isAuthError:isAuthError,isRateLimited:isRateLimited,secMs:secMs,mintWriteToken:mintWriteToken,
   GOAL_IDS:GOAL_IDS,
   LINES:LINES,
   SHAPES:SHAPES,
@@ -803,20 +1100,32 @@ var api={
   rankTeams:rankTeams,
   publicRow:publicRow,
   applyReport:applyReport,
+  registerCards:registerCards,
+  resetCard:resetCard,
   validatePayload:validatePayload,
   makeStore:makeStore,
   demoSeed:demoSeed,
   activeProvider:activeProvider,
   listBoard:listBoard,
   postReport:postReport,
+  verifyAdmin:verifyAdmin,
+  eventCardCount:eventCardCount,
+  postRegister:postRegister,
+  postWipeEvent:postWipeEvent,
+  postWipeAll:postWipeAll,
+  postResetCard:postResetCard,
   enqueue:enqueue,
   flushQueue:flushQueue,
   readQueue:readQueue,
   writeQueue:writeQueue,
   reportProgress:reportProgress,
+  onSyncStatus:onSyncStatus,
   subscribe:subscribe,
   boardUrl:boardUrl,
   fmtClock:fmtClock,
+  fmtLocal:fmtLocal,
+  fmtUtc:fmtUtc,
+  zoneLabel:zoneLabel,
   goalName:goalName,
   QUEUE_KEY:QUEUE_KEY,
   DEMO_KEY:DEMO_KEY
@@ -890,7 +1199,7 @@ function encodeCard(c){var o={v:1,id:c.id,e:c.event,t:c.team,g:c.goal,th:c.theme
 function decodeCard(s){var o=JSON.parse(b64d(s));var items=o.d!=null?o.d.split('.').map(function(x){return DEFAULT_ITEMS[parseInt(x,36)]}):(o.i||[]).map(function(x){return typeof x==='number'?DEFAULT_ITEMS[x]:x});
  if(!o.id||!items||items.length<24||items.some(function(x){return typeof x!=='string'}))throw new Error('bad card');
  return {id:o.id,event:o.e||'2026 Penoyer Family Christmas Lights',team:o.t||'Team',goal:GOALS[o.g]?o.g:'line',theme:THEMES[o.th]?o.th:'sweater',free:!!o.f,items:items,ct:o.ct||0,oh:o.oh||'',q:(o.q>=0?o.q|0:-1),raw:s}}
-function cardFrag(c){var p=c.raw||encodeCard(c);return 'c='+p+'&s='+sig('c|'+p)}
+function cardFrag(c,tok){var p=c.raw||encodeCard(c),f='c='+p+'&s='+sig('c|'+p),w=tok!=null?tok:c.wt;if(w)f+='&wt='+encodeURIComponent(w);return f}
 function marksToStr(m){var n=0;for(var i=0;i<25;i++)if(m[i])n+=Math.pow(2,i);return n.toString(36)}
 function strToMarks(s){var n=parseInt(s,36)||0,m=[];for(var i=0;i<25;i++){m.push(Math.floor(n/Math.pow(2,i))%2==1)}return m}
 function baseUrl(){return location.href.split('#')[0]}
@@ -950,7 +1259,9 @@ function splitEmoji(t){var m=/^((?:\p{Extended_Pictographic}|\p{Emoji_Presentati
 async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){var ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity=0;document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(_){}ta.remove();return ok}}
 async function shareOrCopy(data,label){if(navigator.share){try{await navigator.share(data);return}catch(e){if(e&&e.name==='AbortError')return}}
  var ok=await copyText((data.text?data.text+(data.url?'\n':''):'')+(data.url||''));toast(ok?'📋 Copied! Paste it into a text or email.':'Could not copy, long-press the link to copy it.',2600)}
-function fmtLocal(d){try{return new Intl.DateTimeFormat(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'}).format(d)}catch(e){return d.toString()}}
+function fmtLocal(d){if(typeof BingoBoard!=='undefined'&&BingoBoard.fmtLocal)return BingoBoard.fmtLocal(d);try{return new Intl.DateTimeFormat(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23',timeZoneName:'short'}).format(d)}catch(e){return d.toString()}}
+function fmtUtc(d){if(typeof BingoBoard!=='undefined'&&BingoBoard.fmtUtc)return BingoBoard.fmtUtc(d);d=d instanceof Date?d:new Date(d);function z(n){return (n<10?'0':'')+n}return d.getUTCFullYear()+'-'+z(d.getUTCMonth()+1)+'-'+z(d.getUTCDate())+' '+z(d.getUTCHours())+':'+z(d.getUTCMinutes())+':'+z(d.getUTCSeconds())+' UTC'}
+function fmtShortTime(d){if(typeof BingoBoard!=='undefined'&&BingoBoard.fmtClock)return BingoBoard.fmtClock(+d,false);try{return new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(d)}catch(e){function z(n){return (n<10?'0':'')+n}return z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds())}}
 
 // =============== CARD ===============
 var C=null,S=null,verifyMode=false,lastTap={i:-1,t:0,wasMarked:false},promptOpen=false;
@@ -997,7 +1308,7 @@ function onCellTap(e){var el=e.target.closest('.cell');if(!el||verifyMode)return
  lastTap={i:i,t:now,wasMarked:true};
  if(now-(onCellTap.hintT||0)>4000){onCellTap.hintT=now;setTimeout(function(){if(lastTap.i===i&&lastTap.t===now)toast('Double-tap a marked square to un-mark it')},460)}
 }
-function boardWriteKey(){try{if(S&&S.boardWk&&/^[0-9a-f]{16}$/.test(S.boardWk))return S.boardWk;var p=C&&(C.raw||encodeCard(C));var k=p?sig('c|'+p):'';if(k&&S){S.boardWk=k;save()}return k}catch(e){return ''}}
+function boardWriteKey(){try{if(C&&C.wt&&/^[0-9a-f]{32}$/.test(C.wt))return C.wt;return ''}catch(e){return ''}}
 function queueBoardReport(){try{if(typeof BingoBoard==='undefined'||!C||!S||verifyMode||(tamper&&tamper.length))return;BingoBoard.reportProgress(C,S,{test:qTestMode(),wk:boardWriteKey(),verify:verifyMode,tamper:tamper&&tamper.length})}catch(e){}}
 function openLeaderboard(event,test){var u=(typeof BingoBoard!=='undefined'&&BingoBoard.boardUrl)?BingoBoard.boardUrl(event,!!test):('leaderboard.html?event='+encodeURIComponent(event||'')+(test?'&test=1':''));try{window.open(u,'_blank')}catch(e){location.href=u}}
 function commit(added){var before=commit.wasWin;save();render();queueBoardReport();var win=!!goalResult();if(added&&win&&!before)setTimeout(lockPrompt,250);commit.wasWin=win}
@@ -1034,7 +1345,7 @@ function applySwap(why){var i=lastSwappable();if(i<0){toast('No square could be 
 function rebuildGrid(){var gh='',its=cellItems();
  its.forEach(function(t,i){if(t===null){gh+='<div class="cell free marked" data-i="'+i+'"><div class="txt"><span class="em">⭐</span>FREE</div></div>'}else{var p=splitEmoji(t);gh+='<div class="cell" data-i="'+i+'"><div class="txt">'+(p.e?'<span class="em">'+esc(p.e)+'</span>':'')+'<span class="lbl" data-p="'+esc(p.t)+'" data-h="'+esc(softHyph(p.t))+'">'+esc(p.t)+'</span></div></div>'}});
  $('#grid').innerHTML=gh}
-function lockIn(){if(S.locked||!goalResult())return;var d=new Date();S.locked={ms:d.getTime(),iso:d.toISOString(),local:fmtLocal(d),tz:(Intl.DateTimeFormat().resolvedOptions().timeZone||'')};save();render();queueBoardReport();confetti();setTimeout(function(){showCert(true)},900)}
+function lockIn(){if(S.locked||!goalResult())return;var ms=(typeof BingoBoard!=='undefined'&&BingoBoard.secMs)?BingoBoard.secMs(Date.now()):Math.floor(Date.now()/1000)*1000,d=new Date(ms);S.locked={ms:ms,iso:fmtUtc(d),local:fmtLocal(d),tz:(Intl.DateTimeFormat().resolvedOptions().timeZone||'')};save();render();queueBoardReport();confetti();setTimeout(function(){showCert(true)},900)}
 
 var CHEERS={
  sweater:[
@@ -1087,7 +1398,6 @@ function familyEvent(raw){var s=String(raw||'').trim()||'2026 Penoyer Family';s=
  return s+suffix}
 function familyInput(event){return String(event||'').trim().replace(/\s*Christmas Lights\s*$/i,'').trim()||'2026 Penoyer Family'}
 function cardBanner(c){var s=String((c&&c.event)||'2026 Penoyer Family Christmas Lights').trim();if(!/christmas lights/i.test(s))s+=' Christmas Lights';return '🎄 '+s+' 🎄'}
-function fmtShortTime(d){try{return new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',second:'2-digit'}).format(d)}catch(e){var h=d.getHours(),ap=h>=12?'PM':'AM';h=h%12||12;function z(n){return (n<10?'0':'')+n}return h+':'+z(d.getMinutes())+':'+z(d.getSeconds())+' '+ap}}
 function cheerTime(locked){if(!locked)return '';var d=locked.ms!=null?new Date(+locked.ms):locked.iso?new Date(locked.iso):null;return (d&&!isNaN(+d))?fmtShortTime(d):''}
 function cheerFill(tmpl,c,locked){return tmpl.replace(/\{team\}/g,(c&&c.team)||'This team').replace(/\{goal\}/g,(GOALS[c&&c.goal]||GOALS.line).name).replace(/\{time\}/g,cheerTime(locked))}
 function cheerIndex(c,locked){var th=(c&&(S&&S.theme||c.theme))||'sweater',pool=CHEERS[th]||CHEERS.sweater;return hashStr(((c&&c.id)||'')+'|'+(locked&&locked.ms||0)+'|cheer')%pool.length}
@@ -1150,7 +1460,7 @@ function showMenu(){var th='';THEME_KEYS.forEach(function(k){var cc=THEMES[k].ce
   else if(a==='orgreset'){m.remove();orgResetPrompt()}}).dataset.soft=1}
 function resetCard(){var th2=S.theme;S=defaultState();S.theme=th2;S.seenHelp=true;save();commit.wasWin=false;render()}
 function orgResetPrompt(){if(!S.locked||!C.oh)return;var m=modal('<h2 style="font-size:28px">🔑 Organizer Reset</h2><p style="font-weight:700">This card is locked in at <b>'+esc(S.locked.local)+'</b>. Resetting erases the finish time. Enter the organizer code:</p><input id="orgCode" type="password" autocomplete="off" style="width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999"><div id="orgErr" class="hint" style="color:#c00;min-height:1.2em"></div><div class="row"><button class="btn big" data-act="go">Reset card</button><button class="btn" data-act="cancel">Cancel</button></div>',
- function(a,m){if(a==='cancel')return m.remove();if(a==='go'){var v=$('#orgCode',m).value;if(v&&orgHash(C.id,v)===C.oh){resetCard();m.remove();toast('Card reset by organizer')}else{$('#orgErr',m).textContent='❌ Wrong organizer code'}}})}
+ function(a,m){if(a==='cancel')return m.remove();if(a==='go'){var v=$('#orgCode',m).value;if(v&&orgHash(C.id,v)===C.oh){var key=orgKey(v);if(typeof BingoBoard!=='undefined'&&BingoBoard.postResetCard){BingoBoard.postResetCard({id:C.id,event:C.event,test:qTestMode()},key,null).catch(function(){})}resetCard();m.remove();toast('Card reset by organizer')}else{$('#orgErr',m).textContent='❌ Wrong organizer code'}}})}
 function layoutCard(){if(!C)return;var card=$('#card'),land=innerWidth>innerHeight*1.15;card.classList.toggle('land',land);
  var wrap=$('#boardwrap'),w=wrap.clientWidth,h=wrap.clientHeight;
  // board may stretch a bit (cells become rectangles) to use the screen better
@@ -1174,12 +1484,17 @@ function fitText(el,cs,csMax){var t=el.firstChild,em=t.querySelector('.em'),lbl=
  best(bestM);var fs=Math.max(bestF,FONT_FLOOR);t.style.fontSize=fs+'px';el.dataset.fs=fs;el.dataset.fit=bestF>=FONT_FLOOR?'1':'0';
  if(t.scrollWidth>t.clientWidth+1)t.style.overflowWrap='anywhere'}
 // =============== GENERATOR ===============
-var G,DEFAULT_BASE='https://jtpenoyer.github.io/christmas-lights-bingo/';
+function defaultBase(){try{if(typeof location!=='undefined'&&/^https?:/.test(location.protocol)){return location.href.split('#')[0].split('?')[0]}}catch(e){}return 'https://jtpenoyer.github.io/christmas-lights-bingo/'}
+var G,DEFAULT_BASE=defaultBase();
 function genDefaults(){return {event:'2026 Penoyer Family Christmas Lights',teams:'The Penoyers\nTeam Sleigh Bells\nTeam Jingle Jammers',goal:'line',theme:'sweater',free:true,items:DEFAULT_ITEMS.join('\n'),base:'',code:'',cards:[]}}
-function openGen(){show('gen');G=Object.assign(genDefaults(),lsGet('xlb:gen',{}));setTheme(G.theme==='random'?'vacation':G.theme);
+function adminPw(){try{return sessionStorage.getItem('xlb:genPw')||''}catch(e){return adminPw._m||''}}
+function setAdminPw(pw){try{if(pw)sessionStorage.setItem('xlb:genPw',pw);else sessionStorage.removeItem('xlb:genPw')}catch(e){adminPw._m=pw||''}}
+function generatorUnlocked(){return !!adminPw()}
+function showGenerator(){if(!generatorUnlocked()){show('genGate');var inp=$('#gPw');if(inp){inp.value='';setTimeout(function(){try{inp.focus()}catch(e){}},50)}return false}show('gen');return true}
+function openGen(){if(!showGenerator())return;G=Object.assign(genDefaults(),lsGet('xlb:gen',{}));setTheme(G.theme==='random'?'vacation':G.theme);
  var gs='',ts='<option value="random">🎲 Different theme per card</option>';Object.keys(GOALS).forEach(function(k){gs+='<option value="'+k+'">'+GOALS[k].name+' — '+GOALS[k].desc+'</option>'});THEME_KEYS.forEach(function(k){ts+='<option value="'+k+'">'+THEMES[k].name+'</option>'});
  $('#gGoal').innerHTML=gs;$('#gTheme').innerHTML=ts;
- if(/^Christmas Lights Bingo( \d{4})?$/.test(G.event||''))G.event=genDefaults().event;$('#gEvent').value=familyInput(G.event);$('#gTeams').value=G.teams;$('#gGoal').value=G.goal;$('#gTheme').value=G.theme;$('#gFree').checked=G.free;$('#gItems').value=G.items;$('#gBase').value=G.base||DEFAULT_BASE;if(G.code){G.codeKey=orgKey(G.code);delete G.code;lsSet('xlb:gen',G)}$('#gCode').value='';codeUI();
+ if(/^Christmas Lights Bingo( \d{4})?$/.test(G.event||''))G.event=genDefaults().event;$('#gEvent').value=familyInput(G.event);$('#gTeams').value=G.teams;$('#gGoal').value=G.goal;$('#gTheme').value=G.theme;$('#gFree').checked=G.free;$('#gItems').value=G.items;if(!G.base)G.base=DEFAULT_BASE;$('#gBase').value=G.base;if(G.code){G.codeKey=orgKey(G.code);delete G.code;lsSet('xlb:gen',G)}$('#gCode').value='';codeUI();
  $('#fileWarn').classList.toggle('hidden',location.protocol!=='file:');
  var ev=$('#gEvent');if(ev)ev.setAttribute('maxlength',String((typeof BingoBoard!=='undefined'&&BingoBoard.EVENT_INPUT_MAX)||60));var hint=$('#gTeamHint');if(hint)hint.textContent='Each name can be up to '+(((typeof BingoBoard!=='undefined'&&BingoBoard.TEAM_MAX)||40))+' characters so it fits on the card and the leaderboard.';itemCount();checkTeams();renderCards()}
 function readGen(){G.event=familyEvent($('#gEvent').value);G.teams=$('#gTeams').value;G.goal=$('#gGoal').value;G.theme=$('#gTheme').value;G.free=$('#gFree').checked;G.items=$('#gItems').value;G.base=$('#gBase').value.trim().split('#')[0];var cv=$('#gCode').value.trim();if(cv){G.codeKey=orgKey(cv);$('#gCode').value=''}delete G.code;codeUI();lsSet('xlb:gen',G)}
@@ -1207,14 +1522,40 @@ function trimTeams(){
   var cut=(typeof BingoBoard!=='undefined'&&BingoBoard.truncateTo)?function(t){return BingoBoard.truncateTo(t,max)}:function(t){return t.slice(0,max)};
   $('#gTeams').value=$('#gTeams').value.split('\n').map(function(line){if(!line.trim())return line;var lead=line.match(/^\s*/)[0];return lead+cut(line.trim())}).join('\n');
   checkTeams();if(typeof readGen==='function')readGen()}
-function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
+function confirmErase(n,eventName){return new Promise(function(resolve){
+  var ev=eventName||'this event';
+  var m=modal('<h2 style="font-size:28px">Replace existing cards?</h2><p id="gEraseMsg" style="font-weight:700">This will erase '+n+' existing cards and leaderboard progress for '+esc(ev)+'. Continue?</p><div class="row"><button class="btn big" data-act="yes" id="gEraseYes">Continue</button><button class="btn" data-act="no">Cancel</button></div>',
+    function(a,m){m.remove();resolve(a==='yes')});
+})}
+function emptyMarks(free){var m=[],i;for(i=0;i<25;i++)m.push(false);if(free)m[12]=true;return m}
+function sha256HexStr(t){var b=sha256(new TextEncoder().encode(String(t||''))),i,s='';for(i=0;i<b.length;i++)s+=(b[i]<16?'0':'')+b[i].toString(16);return s}
+async function generate(){readGen();var items=itemList(),need=G.free?24:25;if(items.length<need){alert('Please enter at least '+need+' unique items (you have '+items.length+').');return}
  if(!checkTeams()){toast('Shorten the team names that are over '+(((typeof BingoBoard!=='undefined'&&BingoBoard.TEAM_MAX)||40))+' characters, or tap Trim.',3200);return}
  var teams=G.teams.split('\n').map(function(s){return s.trim()}).filter(Boolean);if(!teams.length){alert('Add at least one team / vehicle name.');return}
+ if(typeof BingoBoard!=='undefined'&&BingoBoard.activeProvider()==='supabase'&&!adminPw()){toast('Enter the generator password first.');showGenerator();return}
+ if(typeof BingoBoard!=='undefined'&&BingoBoard.eventCardCount){
+   try{
+     var counted=await BingoBoard.eventCardCount(G.event,adminPw());
+     var n=(counted&&(counted.data!=null)?+counted.data:(counted&&counted.ok?+counted.data:0))||0;
+     if(!counted||counted.ok===false){if(counted&&counted.status===401||counted&&counted.status===403){toast('Generator password was rejected.');setAdminPw('');showGenerator();return}}
+     else if(n>0){var go=await confirmErase(n,G.event);if(!go)return}
+   }catch(e){}
+ }
  var sigs={},cards=[];var nq=QBANK.length,qix=[];for(var i=0;i<Math.max(nq,1);i++)qix.push(i);for(var i=qix.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),tmp=qix[i];qix[i]=qix[j];qix[j]=tmp}
  var qWarn=teams.length>nq;
+ var mint=(typeof BingoBoard!=='undefined'&&BingoBoard.mintWriteToken)?BingoBoard.mintWriteToken:function(){return rid(16).toLowerCase()+rid(16).toLowerCase()};
  teams.forEach(function(team,ti){var c,tries=0;do{var rng=mulberry((Math.random()*4294967296)>>>0),a=items.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(rng()*(i+1)),tmp=a[i];a[i]=a[j];a[j]=tmp}
    var pick=a.slice(0,need),sig=pick.join('|');tries++}while(sigs[sig]&&tries<100);sigs[sig]=1;
-   var cid=rid(5);cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):'',q:nq?qix[ti%nq]:0})});
+   var cid=rid(5),marks=emptyMarks(G.free),needed=(typeof BingoBoard!=='undefined'&&BingoBoard.squaresNeeded)?BingoBoard.squaresNeeded(G.goal,marks):(G.free?24:25),marked=(typeof BingoBoard!=='undefined'&&BingoBoard.markedCount)?BingoBoard.markedCount(marks):(G.free?1:0);
+   cards.push({id:cid,event:G.event,team:team,goal:G.goal,theme:G.theme==='random'?THEME_KEYS[ti%THEME_KEYS.length]:G.theme,free:G.free,items:pick,ct:Date.now(),oh:G.codeKey?orgHashK(cid,G.codeKey):'',q:nq?qix[ti%nq]:0,wt:mint(),wtTest:mint(),needed:needed,marked:marked})});
+ if(typeof BingoBoard!=='undefined'&&BingoBoard.postRegister){
+   var payload={event:G.event,orgKeyHash:G.codeKey?sha256HexStr(G.codeKey):null,cards:cards.map(function(c){return {id:c.id,team:c.team,goal:c.goal,theme:c.theme,needed:c.needed,marked:c.marked,wt:c.wt,wtTest:c.wtTest}})};
+   var reg=await BingoBoard.postRegister(payload,adminPw());
+   if(!reg||!reg.ok){
+     if(reg&&(reg.status===401||reg.status===403)){toast('Generator password was rejected.');setAdminPw('');showGenerator();return}
+     toast('Could not register the cards on the leaderboard. They were not saved.');return;
+   }
+ }
  G.cards=cards;lsSet('xlb:gen',G);renderCards();
  var qw=$('#qBatchWarn');if(qw){qw.classList.toggle('hidden',!qWarn);if(qWarn)qw.textContent='⚠️ You generated '+teams.length+' cards but there are only '+nq+' trivia questions, so some cards will share a first question. Generate fewer cards so each car starts with a unique question.';}
  setTimeout(function(){$('#cardsPanel').scrollIntoView({behavior:'smooth'})},50)}
@@ -1226,18 +1567,49 @@ function inviteText(c){return '🎄 Your '+c.event+' card for '+c.team+'! Goal: 
 function genAction(a,i){var c=G.cards[i];
  if(a==='share')shareOrCopy({title:c.event+' – '+c.team,text:inviteText(c),url:linkFor(c)});
  else if(a==='copy')copyText(linkFor(c)).then(function(ok){toast(ok?'📋 Link copied for '+c.team:'Copy failed')});
- else if(a==='open')location.hash=cardFrag(c);
- else if(a==='opentest')location.hash=cardFrag(c)+'&qtest=1';
+ else if(a==='open')location.hash=cardFrag(c,c.wt);
+ else if(a==='opentest')location.hash=cardFrag(c,c.wtTest)+'&qtest=1';
  else if(a==='qr'){var u=linkFor(c),svg;var qi=qrInfo(u);try{svg=QR.svg(u,{ecl:u.length>900?0:1})+(qi.ok?'':'<p class="qrwarn">⚠️ This QR is very dense ('+qi.len+' characters) and may not scan. Use Share instead.</p>')}catch(e){svg='<p class="qrwarn">⚠️ Link too long for a QR code ('+u.length+' characters). Use Share instead.</p>'}
   modal('<h2 style="font-size:28px">'+esc(c.team)+'</h2><p class="hint">Scan with the phone camera to open this card</p><div class="qrbox">'+svg+'</div><div class="row"><button class="btn big" data-act="close">Done</button></div>',function(a,m){m.remove()}).dataset.soft=1}}
 async function shareAll(){var t='🎄 '+G.event+' cards (one per car, each family taps their own link):\n\n'+G.cards.map(function(c){return c.team+':\n'+linkFor(c)}).join('\n\n');
  if(navigator.share){try{await navigator.share({title:G.event,text:t});return}catch(e){if(e.name==='AbortError')return}}var ok=await copyText(t);toast(ok?'📋 All links copied!':'Copy failed')}
+
+
+async function unlockGenerator(){
+  var inp=$('#gPw'),err=$('#gPwErr'),pw=inp?String(inp.value||''):'';
+  if(err)err.textContent='';
+  if(!pw){if(err)err.textContent='Enter the generator password.';return}
+  if(typeof BingoBoard!=='undefined'&&BingoBoard.verifyAdmin){
+    try{
+      var r=await BingoBoard.verifyAdmin(pw);
+      if(!r||!r.ok){if(err)err.textContent='That password was not accepted.';return}
+    }catch(e){if(err)err.textContent='Could not reach the leaderboard to check the password.';return}
+  }
+  setAdminPw(pw);if(inp)inp.value='';openGen();
+}
+function wipeAllPrompt(){
+  if(!adminPw()){showGenerator();return}
+  var m=modal('<h2 style="font-size:28px">Clear every event?</h2><p style="font-weight:700">This permanently deletes all leaderboard rows for every event (live and test). Type <b>ERASE</b> to confirm.</p><input id="gEraseType" type="text" autocomplete="off" autocapitalize="characters" placeholder="ERASE" style="width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999"><div id="gEraseErr" class="hint" style="color:#c00;min-height:1.2em"></div><div class="row"><button class="btn big" data-act="go" id="gEraseAllGo">Erase everything</button><button class="btn" data-act="cancel">Cancel</button></div>',
+    async function(a,m){
+      if(a==='cancel')return m.remove();
+      if(a==='go'){
+        var v=(($('#gEraseType',m)||{}).value||'').trim();
+        if(v!=='ERASE'){$('#gEraseErr',m).textContent='Type ERASE in capital letters to confirm.';return}
+        if(typeof BingoBoard!=='undefined'&&BingoBoard.postWipeAll){
+          var r=await BingoBoard.postWipeAll(adminPw());
+          if(!r||!r.ok){$('#gEraseErr',m).textContent=(r&&(r.status===401||r.status===403))?'Password was rejected.':'Could not clear the leaderboard.';if(r&&(r.status===401||r.status===403)){setAdminPw('');m.remove();showGenerator()}return}
+        }
+        m.remove();toast('All leaderboard events were cleared.');
+      }
+    });
+}
 
 // =============== ROUTER ===============
 function show(id){document.querySelectorAll('.screen').forEach(function(s){s.classList.toggle('on',s.id===id)})}
 function route(){var h=location.hash.slice(1),params={};h.split('&').forEach(function(p){var k=p.indexOf('=');if(k>0)params[p.slice(0,k)]=p.slice(k+1)});
  document.querySelectorAll('.modal').forEach(function(m){m.remove()});promptOpen=false;
  if(params.c){try{var c=decodeCard(params.c),v=null,probs=[];if(params.s!==sig('c|'+params.c))probs.push(params.s?'Card details (items, goal, team, etc.) do not match the organizer\'s signature.':'This link has no organizer signature.');
+  if(params.wt)c.wt=String(params.wt).toLowerCase();
   if(params.w){var ww=params.w.split('.');v={m:ww[0],ts:ww[1]};if(params.ws!==sig('w|'+params.c+'|'+params.w))probs.push('The marks or lock-in time were edited.');
    var ts=+ww[1];if(!(ts>0)||(c.ct&&ts<c.ct-300000)||ts>Date.now()+300000)probs.push('The lock-in time is impossible for this card.')}
   openCard(c,v,probs);commit.wasWin=!!goalResult();return}catch(e){console.error(e);alert('Sorry, this bingo card link looks broken or incomplete. Ask the organizer to resend it.')}}
@@ -1251,7 +1623,9 @@ document.addEventListener('DOMContentLoaded',function(){
  $('#grid').addEventListener('contextmenu',function(e){e.preventDefault()});
  $('#btnLock').addEventListener('click',function(){promptOpen=false;lockPrompt()});
  $('#btnCert').addEventListener('click',function(){showCert(false)});var btnBoard=$('#btnBoard');if(btnBoard)btnBoard.addEventListener('click',function(){if(C)openLeaderboard(C.event,qTestMode())});$('#btnMenu').addEventListener('click',showMenu);$('#btnHelp').addEventListener('click',showHelp);var gBoard=$('#gBoard');if(gBoard)gBoard.addEventListener('click',function(){readGen();openLeaderboard(G.event,false)});
- $('#gGen').addEventListener('click',generate);$('#gReset').addEventListener('click',function(){if(confirm('Replace the item list with the default list?')){$('#gItems').value=DEFAULT_ITEMS.join('\n');itemCount();readGen()}});
+ var gPwGo=$('#gPwGo');if(gPwGo)gPwGo.addEventListener('click',unlockGenerator);var gPw=$('#gPw');if(gPw)gPw.addEventListener('keydown',function(e){if(e.key==='Enter')unlockGenerator()});
+ var gWipe=$('#gWipeAll');if(gWipe)gWipe.addEventListener('click',wipeAllPrompt);
+ $('#gGen').addEventListener('click',function(){generate()});$('#gReset').addEventListener('click',function(){if(confirm('Replace the item list with the default list?')){$('#gItems').value=DEFAULT_ITEMS.join('\n');itemCount();readGen()}});
  $('#gItems').addEventListener('input',itemCount);$('#gCode').addEventListener('change',function(){readGen();itemCount()});$('#gCodeClear').addEventListener('click',function(){delete G.codeKey;$('#gCode').value='';lsSet('xlb:gen',G);codeUI();itemCount();toast('Organizer code removed for new cards')});$('#gFree').addEventListener('change',function(){itemCount();readGen()});
  ['#gEvent','#gTeams','#gGoal','#gTheme','#gBase','#gItems'].forEach(function(s){$(s).addEventListener('change',function(){readGen();if(s==='#gTheme')setTheme(G.theme==='random'?'vacation':G.theme);if(s==='#gTeams'||s==='#gEvent')checkTeams()})});
  var gTeams=$('#gTeams');if(gTeams)gTeams.addEventListener('input',checkTeams);
@@ -1282,7 +1656,7 @@ window.__bingo={get state(){return S},get card(){return C},layoutCard:layoutCard
   return {n:bank.length,test:qTestMode(),attempt:k,start:C&&C.q,idx:idx,wrapped:k>=n,label:lab}},
  get qIndex(){return C&&C.q},qTestMode:qTestMode,stateKey:function(){return C?stateKey():''},get qAttempt(){return S&&S.qAttempt},get qLeft(){return qLeft()},
  startTrivia:startTrivia,forceTimeout:function(){if(S){S.qStart=Date.now()-Q_SECS*1000-50;save()}clearQTimer();document.querySelectorAll('.modal').forEach(function(x){x.remove()});promptOpen=false;qPromptOpen=false;failTrivia('time')},
- simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,cheerTime:cheerTime,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup,queueBoardReport:queueBoardReport,boardWriteKey:boardWriteKey,openLeaderboard:openLeaderboard,squaresNeeded:function(g,m){return (typeof BingoBoard!=='undefined')?BingoBoard.squaresNeeded(g,m):null},checkTeams:checkTeams,trimTeams:trimTeams,teamLines:teamLines,generate:generate};
+ simulateClose:function(){if(S){S.qClosed=true;save()}sessionQ(false)},CHEERS:CHEERS,cheerLine:cheerLine,cheerIndex:cheerIndex,cheerFill:cheerFill,cardBanner:cardBanner,familyEvent:familyEvent,familyInput:familyInput,certText:certText,shareText:shareText,fmtShortTime:fmtShortTime,fmtLocal:fmtLocal,fmtUtc:fmtUtc,cheerTime:cheerTime,adminPw:function(){return !!adminPw()},defaultBase:defaultBase,verifyUrl:verifyUrl,certCanvas:certCanvas,claimFooter:claimFooter,copyCertImage:copyCertImage,sendCertToGroup:sendCertToGroup,queueBoardReport:queueBoardReport,boardWriteKey:boardWriteKey,openLeaderboard:openLeaderboard,squaresNeeded:function(g,m){return (typeof BingoBoard!=='undefined')?BingoBoard.squaresNeeded(g,m):null},checkTeams:checkTeams,trimTeams:trimTeams,teamLines:teamLines,generate:generate};
 })();
 </script>
 </body>

@@ -9,6 +9,9 @@ function set(m,idx){idx.forEach(i=>m[i]=true);return m}
 const tests=[];
 function test(name,fn){tests.push({name,fn})}
 function ok(cond,msg){assert(cond,msg||'failed')}
+const WT='a'.repeat(32), WT2='b'.repeat(32), WT3='c'.repeat(32);
+const EV='2026 Penoyer Family Christmas Lights';
+function reg(store,p,wt,wtt){const r=store.register({event:p.event,cards:[{id:p.id,team:p.team,goal:p.goal||'line',theme:p.theme||'',needed:p.needed,marked:p.marked,wt:wt||WT,wtTest:wtt||WT2}]});ok(r.ok,'register failed '+(r.error||''));return r}
 
 test('squares needed: empty single line is 5',()=>{
   ok(B.squaresNeeded('line',marks())===5);
@@ -86,9 +89,11 @@ test('rank: fewer squares needed, then more marked, then most recent',()=>{
 });
 test('event scoping: store only returns the requested event',()=>{
   const store=B.makeStore();
-  const wk='aaaaaaaaaaaaaaaa';
-  ok(store.upsert({id:'AAAAA',team:'Penoyer Van',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:2,marked:6,locked:false,updatedMs:1,test:false},wk).ok);
-  ok(store.upsert({id:'BBBBB',team:'Other Van',event:'2026 Other Family Christmas Lights',goal:'line',needed:1,marked:8,locked:false,updatedMs:1,test:false},wk).ok);
+  const p1={id:'AAAAA',team:'Penoyer Van',event:EV,goal:'line',needed:2,marked:6,locked:false,updatedMs:1000,test:false};
+  const p2={id:'BBBBB',team:'Other Van',event:'2026 Other Family Christmas Lights',goal:'line',needed:1,marked:8,locked:false,updatedMs:1000,test:false};
+  reg(store,p1,WT,WT2);reg(store,p2,WT,WT2);
+  ok(store.upsert(p1,WT).ok);
+  ok(store.upsert(p2,WT).ok);
   const a=store.list('2026 Penoyer Family Christmas Lights',false);
   const b=store.list('2026 Other Family Christmas Lights',false);
   ok(a.length===1&&a[0].team==='Penoyer Van');
@@ -96,38 +101,44 @@ test('event scoping: store only returns the requested event',()=>{
 });
 test('test-mode isolation: test cards never appear on the real board',()=>{
   const store=B.makeStore();
-  const wk='bbbbbbbbbbbbbbbb';
-  ok(store.upsert({id:'CCCCC',team:'Real Team',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:3,marked:5,locked:false,updatedMs:1,test:false},wk).ok);
-  ok(store.upsert({id:'CCCCC',team:'🧪 Test Team',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:1,marked:8,locked:false,updatedMs:1,test:true},wk).ok);
-  const live=store.list('2026 Penoyer Family Christmas Lights',false);
-  const tes=store.list('2026 Penoyer Family Christmas Lights',true);
-  ok(live.length===1&&live[0].team==='Real Team'&&live[0].test===false);
-  ok(tes.length===1&&tes[0].team==='🧪 Test Team'&&tes[0].test===true);
+  const live={id:'CCCCC',team:'Real Team',event:EV,goal:'line',needed:3,marked:5,locked:false,updatedMs:1000,test:false};
+  const tes={id:'CCCCC',team:'🧪 Test Team',event:EV,goal:'line',needed:1,marked:8,locked:false,updatedMs:1000,test:true};
+  store.register({event:EV,cards:[{id:'CCCCC',team:'Real Team',goal:'line',needed:3,marked:5,wt:WT,wtTest:WT2}]});
+  ok(store.upsert(live,WT).ok);
+  ok(store.upsert(tes,WT2).ok);
+  const liveRows=store.list(EV,false);
+  const tesRows=store.list(EV,true);
+  ok(liveRows.length===1&&liveRows[0].team==='Real Team'&&liveRows[0].test===false);
+  ok(tesRows.length===1&&tesRows[0].team==='🧪 Test Team'&&tesRows[0].test===true);
 });
 test('rules: a later write with a different write key is rejected',()=>{
   const store=B.makeStore();
-  const p={id:'DDDDD',team:'Mine',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:4,marked:4,locked:false,updatedMs:1,test:false};
-  ok(store.upsert(p,'cccccccccccccccc').ok);
-  const bad=store.upsert(Object.assign({},p,{needed:0,team:'Hijack'}), 'dddddddddddddddd');
+  const p={id:'DDDDD',team:'Mine',event:EV,goal:'line',needed:4,marked:4,locked:false,updatedMs:1000,test:false};
+  reg(store,p,WT,WT2);
+  ok(store.upsert(p,WT).ok);
+  const bad=store.upsert(Object.assign({},p,{needed:0,team:'Hijack',updatedMs:2000}), WT3);
   ok(!bad.ok&&bad.status===403);
   ok(store.list('2026 Penoyer Family Christmas Lights',false)[0].team==='Mine');
 });
 test('rules: the same write key can update its own card',()=>{
   const store=B.makeStore();
-  const p={id:'EEEEE',team:'Mine',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:4,marked:4,locked:false,updatedMs:1,test:false};
-  ok(store.upsert(p,'cccccccccccccccc').ok);
-  const good=store.upsert(Object.assign({},p,{needed:1,marked:8}),'cccccccccccccccc');
+  const p={id:'EEEEE',team:'Mine',event:EV,goal:'line',needed:4,marked:4,locked:false,updatedMs:1000,test:false};
+  reg(store,p,WT,WT2);
+  ok(store.upsert(p,WT).ok);
+  const good=store.upsert(Object.assign({},p,{needed:1,marked:8,updatedMs:2000}),WT);
   ok(good.ok&&good.row.needed===1);
 });
 test('rules: public rows never include the write key',()=>{
   const store=B.makeStore();
-  store.upsert({id:'FFFFF',team:'Mine',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:2,marked:6,locked:false,updatedMs:1,test:false},'eeeeeeeeeeeeeeee');
-  const row=store.list('2026 Penoyer Family Christmas Lights',false)[0];
-  ok(row.wk==null&&row.writeKey==null&&JSON.stringify(row).indexOf('eeeeeeeeeeeeeeee')<0);
+  const p={id:'FFFFF',team:'Mine',event:EV,goal:'line',needed:2,marked:6,locked:false,updatedMs:1000,test:false};
+  reg(store,p,WT,WT2);
+  store.upsert(p,WT);
+  const row=store.list(EV,false)[0];
+  ok(row.wk==null&&row.writeKey==null&&row.wt==null&&JSON.stringify(row).indexOf(WT)<0);
 });
 test('rules: items, marks and trivia fields are rejected',()=>{
   const store=B.makeStore();
-  const r=store.upsert({id:'GGGGG',team:'Nope',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:2,marked:6,locked:false,updatedMs:1,test:false,items:['secret']},'ffffffffffffffff');
+  const r=store.upsert({id:'GGGGG',team:'Nope',event:EV,goal:'line',needed:2,marked:6,locked:false,updatedMs:1000,test:false,items:['secret']},WT);
   ok(!r.ok&&r.status===400);
 });
 test('offline queue keeps a report until a flush succeeds',()=>{
@@ -135,10 +146,10 @@ test('offline queue keeps a report until a flush succeeds',()=>{
   const LS={getItem:k=>mem[k]||null,setItem:(k,v)=>{mem[k]=v},removeItem:k=>{delete mem[k]}};
   global.localStorage=LS;
   B.writeQueue([]);
-  B.enqueue({id:'HHHHH',team:'Queued',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:2,marked:6,locked:false,updatedMs:1,test:false},'1111111111111111');
+  B.enqueue({id:'HHHHH',team:'Queued',event:EV,goal:'line',needed:2,marked:6,locked:false,updatedMs:1000,test:false},WT);
   ok(B.readQueue().length===1);
   // A second report for the same card replaces the queued one (no backlog of stale marks)
-  B.enqueue({id:'HHHHH',team:'Queued',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:1,marked:8,locked:false,updatedMs:2,test:false},'1111111111111111');
+  B.enqueue({id:'HHHHH',team:'Queued',event:EV,goal:'line',needed:1,marked:8,locked:false,updatedMs:2000,test:false},WT);
   ok(B.readQueue().length===1&&B.readQueue()[0].payload.needed===1);
   delete global.localStorage;
 });
@@ -149,6 +160,7 @@ test('shared limits are TEAM_MAX 40 and EVENT_MAX 120',()=>{
   ok(B.EVENT_INPUT_MAX===60);
   ok(B.THEME_MAX===20);
   ok(B.CARD_ID_MAX===16);
+  ok(B.WK_LEN===32);
 });
 test('code points count emoji as one character and do not use UTF-16 length',()=>{
   ok(B.codePointCount('🎅')===1);
@@ -176,7 +188,9 @@ test('sanitizePayload truncates team/event/theme and clamps other fields so old 
 });
 test('applyReport accepts an over-long team by truncating instead of rejecting',()=>{
   const store=B.makeStore();
-  const r=store.upsert({id:'LONG1',team:'Z'.repeat(100),event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:2,marked:6,locked:false,updatedMs:1,test:false},'cccccccccccccccc');
+  const p={id:'LONG1',team:'Z'.repeat(100),event:EV,goal:'line',needed:2,marked:6,locked:false,updatedMs:1000,test:false};
+  store.register({event:EV,cards:[{id:'LONG1',team:'Z'.repeat(40),goal:'line',needed:2,marked:6,wt:WT,wtTest:WT2}]});
+  const r=store.upsert(p,WT);
   ok(r.ok&&r.row.team==='Z'.repeat(B.TEAM_MAX),'ok='+r.ok+' teamLen='+(r.row&&B.codePointCount(r.row.team))+' err='+r.error);
 });
 test('flushQueue drops a 4xx validation error with a warning and does not retry it',async()=>{
@@ -188,7 +202,7 @@ test('flushQueue drops a 4xx validation error with a warning and does not retry 
   global.BOARD_CONFIG={provider:'mock',mockUrl:'http://127.0.0.1:9',supabaseUrl:'',supabaseAnonKey:''};
   global.fetch=async()=>({ok:false,status:400,text:async()=>'bad team'});
   B.writeQueue([]);
-  B.enqueue({id:'XXXXX',team:'X',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:1,marked:1,locked:false,updatedMs:1,test:false},'1111111111111111');
+  B.enqueue({id:'XXXXX',team:'X',event:EV,goal:'line',needed:1,marked:1,locked:false,updatedMs:1000,test:false},WT);
   ok(B.readQueue().length===1);
   await B.flushQueue();
   const left=B.readQueue().length;
@@ -203,15 +217,75 @@ test('flushQueue keeps a report after a 5xx so it can retry',async()=>{
   global.BOARD_CONFIG={provider:'mock',mockUrl:'http://127.0.0.1:9',supabaseUrl:'',supabaseAnonKey:''};
   global.fetch=async()=>({ok:false,status:503,text:async()=>'busy'});
   B.writeQueue([]);
-  B.enqueue({id:'YYYYY',team:'Y',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:1,marked:1,locked:false,updatedMs:1,test:false},'1111111111111111');
+  B.enqueue({id:'YYYYY',team:'Y',event:EV,goal:'line',needed:1,marked:1,locked:false,updatedMs:1000,test:false},WT);
   await B.flushQueue();
   const left=B.readQueue().length;
   global.fetch=prevFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS;
   ok(left===1,'left='+left);
 });
-test('isFatalClientError treats validation 4xx as final and leaves 429/5xx retryable',()=>{
-  ok(B.isFatalClientError(400)&&B.isFatalClientError(403)&&B.isFatalClientError(422));
-  ok(!B.isFatalClientError(429)&&!B.isFatalClientError(408)&&!B.isFatalClientError(503)&&!B.isFatalClientError(0));
+test('isFatalClientError treats validation 4xx as final and leaves 401/403/429/5xx retryable',()=>{
+  ok(B.isFatalClientError(400)&&B.isFatalClientError(422));
+  ok(!B.isFatalClientError(401)&&!B.isFatalClientError(403)&&!B.isFatalClientError(429)&&!B.isFatalClientError(408)&&!B.isFatalClientError(503)&&!B.isFatalClientError(0));
+});
+test('an unregistered card cannot report',()=>{
+  const store=B.makeStore();
+  const r=store.upsert({id:'NONE1',team:'Ghost',event:EV,goal:'line',needed:2,marked:1,locked:false,updatedMs:1000,test:false},WT);
+  ok(!r.ok&&r.status===403&&/not registered/.test(r.error||''), JSON.stringify(r));
+});
+test('a card reports with only its write token (no password)',()=>{
+  const store=B.makeStore();
+  const p={id:'NOPW1',team:'Token Only',event:EV,goal:'line',needed:3,marked:2,locked:false,updatedMs:1000,test:false};
+  reg(store,p,WT,WT2);
+  const r=store.upsert(p,WT);
+  ok(r.ok&&r.row.team==='Token Only'&&r.row.wt==null, 'ok='+r.ok+' err='+r.error);
+});
+test('null or zero lock time is rejected, and a valid lock cannot be unlocked or moved',()=>{
+  const store=B.makeStore();
+  const p={id:'LOCK1',team:'Locker',event:EV,goal:'line',needed:0,marked:5,locked:false,updatedMs:1000,test:false};
+  reg(store,p,WT,WT2);
+  ok(!store.upsert(Object.assign({},p,{locked:true,lockMs:null,updatedMs:2000}),WT).ok);
+  ok(!store.upsert(Object.assign({},p,{locked:true,lockMs:0,updatedMs:2000}),WT).ok);
+  const lockMs=Date.now()-5000;
+  ok(store.upsert(Object.assign({},p,{locked:true,lockMs,needed:0,updatedMs:3000}),WT).ok);
+  const unlock=store.upsert(Object.assign({},p,{locked:false,lockMs:null,needed:4,updatedMs:4000}),WT);
+  ok(!unlock.ok&&/already locked/.test(unlock.error||''), JSON.stringify(unlock));
+  const moved=store.upsert(Object.assign({},p,{locked:true,lockMs:lockMs-60000,updatedMs:5000}),WT);
+  ok(!moved.ok&&/lock time/.test(moved.error||''), JSON.stringify(moved));
+  ok(store.list(EV,false)[0].locked===true);
+});
+test('a backdated updated_ms is rejected',()=>{
+  const store=B.makeStore();
+  const p={id:'MONO1',team:'Mono',event:EV,goal:'line',needed:3,marked:2,locked:false,updatedMs:5000,test:false};
+  reg(store,p,WT,WT2);
+  ok(store.upsert(p,WT).ok);
+  const back=store.upsert(Object.assign({},p,{updatedMs:1000,needed:2}),WT);
+  ok(!back.ok&&/monotonic/.test(back.error||''), JSON.stringify(back));
+});
+test('rate limit rejects a 9th write in 10 seconds',()=>{
+  const store=B.makeStore();
+  const p={id:'RATE1',team:'Speedy',event:EV,goal:'line',needed:4,marked:1,locked:false,updatedMs:1000,test:false};
+  reg(store,p,WT,WT2);
+  let last={ok:true};
+  for(let i=0;i<8;i++) last=store.upsert(Object.assign({},p,{updatedMs:1000+i*1000,marked:1+i}),WT);
+  ok(last.ok,'8th write should pass '+JSON.stringify(last));
+  const ninth=store.upsert(Object.assign({},p,{updatedMs:10000,marked:9}),WT);
+  ok(!ninth.ok&&ninth.status===429, JSON.stringify(ninth));
+});
+test('fmtClock is 24-hour with seconds and can include a zone',()=>{
+  const ms=Date.parse('2026-11-28T21:58:24.000Z');
+  const clock=B.fmtClock(ms,false);
+  ok(/^\d{2}:\d{2}:\d{2}$/.test(clock), clock);
+  const withZ=B.fmtClock(ms,true);
+  ok(/^\d{2}:\d{2}:\d{2}/.test(withZ)&&!/AM|PM/.test(withZ), withZ);
+  ok(!/AM|PM/.test(B.fmtLocal(ms))&&!/AM|PM/.test(B.fmtUtc(ms)), B.fmtLocal(ms)+' | '+B.fmtUtc(ms));
+});
+test('regenerating an event wipes previous registered cards',()=>{
+  const store=B.makeStore();
+  reg(store,{id:'OLD01',team:'Old',event:EV,goal:'line',needed:2,marked:1},WT,WT2);
+  ok(store.eventCardCount(EV)===1);
+  store.register({event:EV,cards:[{id:'NEW01',team:'New',goal:'line',needed:2,marked:1,wt:WT3,wtTest:WT}]});
+  const rows=store.list(EV,false);
+  ok(store.eventCardCount(EV)===1&&rows.length===1&&rows[0].team==='New', JSON.stringify(rows));
 });
 
 module.exports=async function runBoardTests(okFn){

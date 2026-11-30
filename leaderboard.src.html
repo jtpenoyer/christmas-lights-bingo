@@ -70,7 +70,7 @@
     }
     box.innerHTML=rows.map(function(r){
       var one=r.needed===1&&!r.locked;
-      var need=r.locked?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs)):'')):('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
+      var need=r.locked?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs,true)):'')):('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
       var flash=one?'<span class="lb-flash">🔥 ONE AWAY!</span>':'';
       var cls='lb-row'+(r.locked?' locked':'')+(one?' oneaway':'');
       return '<article class="'+cls+'" data-rank="'+r.rank+'" data-id="'+esc(r.id)+'" data-needed="'+r.needed+'">'

@@ -14,6 +14,22 @@
 </head>
 <body data-theme="sweater" data-bingo="a">
 <div id="app">
+ <section id="genGate" class="screen">
+  <div class="bgpat"></div><div class="snow"></div>
+  <div class="lights"></div>
+  <div class="genscroll"><div class="gwrap">
+   <h1 class="gtitle">🎄 Christmas Lights Bingo 🎄</h1>
+   <div class="gsub">Card Generator</div>
+   <div class="panel" id="gPwPanel">
+    <h3>Organizer password</h3>
+    <p class="hint">This page makes and registers cards for an event. Play links and the leaderboard stay public; the password is only required to generate or erase cards.</p>
+    <label for="gPw">Password</label>
+    <input id="gPw" type="password" autocomplete="current-password" placeholder="Generator password">
+    <div id="gPwErr" class="hint" style="color:#c00;min-height:1.2em"></div>
+    <div class="row" style="margin-top:12px"><button class="btn big" type="button" id="gPwGo">Unlock generator</button></div>
+   </div>
+  </div></div>
+ </section>
  <section id="gen" class="screen">
   <div class="bgpat"></div><div class="snow"></div>
   <div class="lights"></div>
@@ -49,6 +65,8 @@
     <label for="gBase">Link address of this app (where it is hosted)</label><input id="gBase" type="url">
     <div id="fileWarn" class="warn hidden">⚠️ You opened this app as a local file. Links made from a file only work on this device. Put index.html on a web host (GitHub Pages, Netlify, etc.) and paste that address above.</div>
     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn big" id="gGen" style="font-size:19px">🎁 Generate unique cards</button><button class="btn" id="gPreview">👀 Preview a card</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn" type="button" id="gWipeAll">🗑️ Clear all events from the leaderboard</button></div>
+    <div class="hint">Clearing every event requires the generator password and typing ERASE to confirm.</div>
    </div>
    <div class="panel hidden" id="cardsPanel">
     <h3>4. Send them out 📬</h3>
@@ -82,6 +100,7 @@
  </section>
 </div>
 <div id="toast" class="toast hidden"></div>
+<div id="boardSyncFail" class="boardsync hidden">board sync failed</div>
 <script>/*QR*/</script>
 <script>/*CONFIG*/</script>
 <script>/*BOARD*/</script>

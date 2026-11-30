@@ -239,3 +239,9 @@ body.boardpage .bgpat,body.boardpage .snow{position:fixed}
 #card.short #btnBoard{padding:6px 6px;font-size:12px}
 #card.short .footer{gap:4px}
 #card.land .footer #btnBoard,#card.land .footer #btnMenu,#card.land .footer #btnHelp{padding:7px 8px}
+
+#genGate{flex-direction:column}
+#gPw{width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999;box-sizing:border-box}
+.boardsync{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;background:rgba(40,10,10,.88);color:#fff;font-size:12px;font-weight:700;letter-spacing:.02em;padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;white-space:nowrap}
+.boardsync.hidden{display:none}
+#gWipeAll{font-size:14px}
