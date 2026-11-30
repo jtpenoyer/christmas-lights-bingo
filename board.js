@@ -14,10 +14,61 @@ var SHAPES={
 var GOAL_N={line:1,two:2,three:3};
 var GOAL_IDS=['line','two','three','corners','x','plus','frame','blackout'];
 var DEFAULT_EVENT='2026 Penoyer Family Christmas Lights';
+/* Shared limits. TEAM_MAX is the generator/card/report cap (header readability).
+   EVENT_MAX and THEME_MAX match board.sql char_length checks. Postgres char_length
+   counts Unicode code points, so we count and truncate by code points and never
+   split a surrogate pair / grapheme cluster. */
+var TEAM_MAX=40;
+var EVENT_MAX=120;
+var EVENT_INPUT_MAX=60; /* year+family field; plus " Christmas Lights" stays <= EVENT_MAX */
+var THEME_MAX=20;
+var CARD_ID_MAX=16;
+var WK_LEN=16;
+var PAYLOAD_MAX=2000;
 var QUEUE_KEY='xlb:board:queue';
 var DEMO_KEY='xlb:board:demo';
 var WK_RE=/^[0-9a-f]{16}$/;
 var ID_RE=/^[A-Za-z0-9]{1,16}$/;
+
+function codePointCount(s){return Array.from(String(s==null?'':s)).length}
+function truncateTo(s,max){
+  s=String(s==null?'':s);
+  if(!(max>=0))return s;
+  if(codePointCount(s)<=max)return s;
+  try{
+    if(typeof Intl!=='undefined'&&Intl.Segmenter){
+      var out='',n=0,it=new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(s),part,add;
+      for(part of it){
+        add=Array.from(part.segment).length;
+        if(n+add>max)break;
+        out+=part.segment;n+=add;
+      }
+      return out;
+    }
+  }catch(e){}
+  return Array.from(s).slice(0,max).join('');
+}
+function clipTeam(s){return truncateTo(String(s||'').trim(),TEAM_MAX)}
+function clipEvent(s){return truncateTo(eventName(s),EVENT_MAX)}
+function clipTheme(s){return truncateTo(String(s||''),THEME_MAX)}
+function clampInt(n,lo,hi){n=n|0;if(n<lo)return lo;if(n>hi)return hi;return n}
+function sanitizePayload(p){
+  p=p&&typeof p==='object'?Object.assign({},p):{};
+  p.id=String(p.id||'').slice(0,CARD_ID_MAX);
+  p.team=clipTeam(p.team);
+  p.event=clipEvent(p.event);
+  p.goal=GOAL_IDS.indexOf(p.goal)>=0?p.goal:'line';
+  p.needed=clampInt(p.needed,0,25);
+  p.marked=clampInt(p.marked,0,25);
+  p.locked=!!p.locked;
+  p.lockMs=(p.locked&&+p.lockMs>0)?+p.lockMs:null;
+  p.updatedMs=+p.updatedMs||Date.now();
+  p.theme=clipTheme(p.theme);
+  p.test=!!p.test;
+  return p;
+}
+function isFatalClientError(status){return status>=400&&status<500&&status!==408&&status!==429}
+
 
 function eventName(event){var s=String(event||'').trim();return s||DEFAULT_EVENT}
 function eventKey(event){var s=eventName(event),n=0,i;for(i=0;i<s.length;i++)n=(n*33+s.charCodeAt(i))>>>0;return ('00000000'+n.toString(16)).slice(-8)}
@@ -102,6 +153,7 @@ function makeStore(seed){
 }
 
 function applyReport(rows,payload,wk){
+  payload=sanitizePayload(payload);
   var err=validatePayload(payload,wk);
   if(err)return {ok:false,status:400,error:err};
   var test=!!payload.test,id=String(payload.id),i,existing=null,idx=-1;
@@ -109,8 +161,8 @@ function applyReport(rows,payload,wk){
   if(existing && existing.wk!==wk)return {ok:false,status:403,error:'not your card'};
   var row={
     id:id,
-    team:String(payload.team).trim().slice(0,80),
-    event:eventName(payload.event),
+    team:payload.team,
+    event:payload.event,
     eventKey:eventKey(payload.event),
     goal:payload.goal,
     needed:+payload.needed,
@@ -118,7 +170,7 @@ function applyReport(rows,payload,wk){
     locked:!!payload.locked,
     lockMs:payload.locked?(+payload.lockMs||null):null,
     updatedMs:+payload.updatedMs||Date.now(),
-    theme:String(payload.theme||'').slice(0,20),
+    theme:payload.theme,
     test:test,
     wk:wk
   };
@@ -130,15 +182,16 @@ function validatePayload(p,wk){
   if(!p||typeof p!=='object')return 'missing payload';
   if(!WK_RE.test(String(wk||'')))return 'bad write key';
   if(!ID_RE.test(String(p.id||'')))return 'bad card id';
-  if(!p.team||String(p.team).trim().length>80)return 'bad team';
-  if(!p.event||String(p.event).trim().length>120)return 'bad event';
+  if(!p.team||codePointCount(String(p.team).trim())<1||codePointCount(String(p.team).trim())>TEAM_MAX)return 'bad team';
+  if(!p.event||codePointCount(String(p.event).trim())<1||codePointCount(String(p.event).trim())>EVENT_MAX)return 'bad event';
+  if(p.theme!=null&&codePointCount(String(p.theme))>THEME_MAX)return 'bad theme';
   if(GOAL_IDS.indexOf(p.goal)<0)return 'bad goal';
   if(!(p.needed>=0&&p.needed<=25)||p.needed!==(p.needed|0))return 'bad needed';
   if(!(p.marked>=0&&p.marked<=25)||p.marked!==(p.marked|0))return 'bad marked';
   if(typeof p.locked!=='boolean'&&p.locked!==0&&p.locked!==1)return 'bad locked';
   if(p.locked&&p.lockMs!=null&&!(+p.lockMs>0))return 'bad lock time';
   if(p.items!=null||p.marks!=null||p.question!=null||p.q!=null||p.trivia!=null)return 'forbidden field';
-  if(JSON.stringify(p).length>2000)return 'too large';
+  if(JSON.stringify(p).length>PAYLOAD_MAX)return 'too large';
   return null;
 }
 
@@ -262,7 +315,9 @@ function flushQueue(){
     var item=q[0];
     return postReport(item.payload,item.wk).then(function(r){
       if(r&&r.ok){q.shift();writeQueue(q);return next()}
-      if(r&&(r.status===400||r.status===403||r.status===401)){q.shift();writeQueue(q);return next()}
+      if(r&&isFatalClientError(r.status)){
+        try{console.warn('Leaderboard report dropped after a validation error ('+r.status+'): '+(r.error||'rejected')+' (card '+(item.payload&&item.payload.id||'')+')')}catch(e){}
+        q.shift();writeQueue(q);return next()}
       item.tries=(item.tries||0)+1;
       writeQueue(q);
       flushing=false;
@@ -279,7 +334,7 @@ function reportProgress(card,state,opts){
     var test=!!(opts&&opts.test);
     var wk=String((opts&&opts.wk)||'');
     if(!WK_RE.test(wk))return;
-    var payload={
+    var payload=sanitizePayload({
       id:String(card.id||''),
       team:card.team,
       event:eventName(card.event),
@@ -289,9 +344,10 @@ function reportProgress(card,state,opts){
       locked:!!state.locked,
       lockMs:state.locked&&state.locked.ms?+state.locked.ms:null,
       updatedMs:Date.now(),
-      theme:String((state.theme||card.theme||'')).slice(0,20),
+      theme:(state.theme||card.theme||''),
       test:test
-    };
+    });
+    if(!payload.team||!ID_RE.test(payload.id))return;
     enqueue(payload,wk);
     flushQueue();
   }catch(e){}
@@ -330,6 +386,8 @@ function goalName(id){
 
 var api={
   DEFAULT_EVENT:DEFAULT_EVENT,
+  TEAM_MAX:TEAM_MAX,EVENT_MAX:EVENT_MAX,EVENT_INPUT_MAX:EVENT_INPUT_MAX,THEME_MAX:THEME_MAX,CARD_ID_MAX:CARD_ID_MAX,WK_LEN:WK_LEN,PAYLOAD_MAX:PAYLOAD_MAX,
+  codePointCount:codePointCount,truncateTo:truncateTo,clipTeam:clipTeam,clipEvent:clipEvent,clipTheme:clipTheme,sanitizePayload:sanitizePayload,isFatalClientError:isFatalClientError,
   GOAL_IDS:GOAL_IDS,
   LINES:LINES,
   SHAPES:SHAPES,

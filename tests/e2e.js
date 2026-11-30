@@ -6,7 +6,7 @@ const IOS_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit
 const AND_UA='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
 (async()=>{
 const runBoard=require('/workspace/christmas-bingo/tests/board.test.js');
-runBoard((name,pass,err)=>ok('LB unit: '+name,pass,err));
+await runBoard((name,pass,err)=>ok('LB unit: '+name,pass,err));
 const createBoardMock=require('/workspace/christmas-bingo/tests/board-mock.js');
 const mock=await createBoardMock();
 const ev='2026 Penoyer Family Christmas Lights';
@@ -603,6 +603,60 @@ ok('a different event board does not show the Penoyer demo roster',!otherTeams.i
 const otherEventLabel=await p.locator('#lbEvent').textContent();
 ok('other event board is labeled with that event name',/2026 Other Family Christmas Lights/.test(otherEventLabel),otherEventLabel);
 await ctx.close();
+
+// ================= team name limits =================
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(400);
+ok('TEAM_MAX is 40 and EVENT_MAX is 120 on the page',await p.evaluate(()=>window.BingoBoard.TEAM_MAX===40&&window.BingoBoard.EVENT_MAX===120&&window.BingoBoard.EVENT_INPUT_MAX===60));
+ok('event input maxlength matches EVENT_INPUT_MAX',await p.evaluate(()=>+document.querySelector('#gEvent').getAttribute('maxlength')===window.BingoBoard.EVENT_INPUT_MAX));
+const longName='A'.repeat(41);
+await p.fill('#gTeams','Short Name\n'+longName+'\nThe Other Team');
+await p.waitForTimeout(200);
+const teamWarn=await p.locator('#gTeamWarn').innerText();
+ok('generator lists over-long team names in an inline warning',await p.locator('#gTeamWarn').isVisible()&&teamWarn.includes(longName)&&/41/.test(teamWarn),teamWarn.slice(0,180));
+ok('Generate is disabled while a team name is too long',await p.evaluate(()=>document.querySelector('#gGen').disabled));
+ok('Preview is disabled while a team name is too long',await p.evaluate(()=>document.querySelector('#gPreview').disabled));
+const cardsBefore=await p.evaluate(()=>{try{return (JSON.parse(localStorage.getItem('xlb:gen')||'{}').cards||[]).length}catch(e){return 0}});
+await p.evaluate(()=>window.__bingo.generate());
+const cardsAfterFail=await p.evaluate(()=>{try{return (JSON.parse(localStorage.getItem('xlb:gen')||'{}').cards||[]).length}catch(e){return 0}});
+ok('Generate does not create cards while names are too long',cardsAfterFail===cardsBefore&&await p.evaluate(()=>window.__bingo.checkTeams()===false),'before '+cardsBefore+' after '+cardsAfterFail);
+await p.locator('#gTeamTrim').scrollIntoViewIfNeeded();
+await p.evaluate(()=>document.querySelector('#gTeamTrim').click());
+await p.waitForTimeout(300);
+const trimmed=await p.evaluate(()=>window.__bingo.teamLines(document.querySelector('#gTeams').value));
+ok('Trim shortens over-long names to TEAM_MAX without touching short ones',trimmed.length===3&&trimmed[0]==='Short Name'&&trimmed[1]==='A'.repeat(40)&&trimmed[2]==='The Other Team',JSON.stringify(trimmed));
+ok('team warning is gone and Generate is enabled after trim',await p.locator('#gTeamWarn').isHidden()&&!(await p.evaluate(()=>document.querySelector('#gGen').disabled)));
+// emoji: 41 santas should warn, trim to 40 whole emoji
+await p.evaluate(()=>{document.querySelector('#gTeams').value='🎅'.repeat(41);document.querySelector('#gTeams').dispatchEvent(new Event('input',{bubbles:true}))});
+await p.waitForTimeout(150);
+ok('generator warns when an emoji name is over TEAM_MAX code points',await p.locator('#gTeamWarn').isVisible());
+await p.locator('#gTeamTrim').scrollIntoViewIfNeeded();
+await p.evaluate(()=>document.querySelector('#gTeamTrim').click());
+await p.waitForTimeout(150);
+ok('trim keeps 40 whole santa emoji (no split surrogate)',await p.evaluate(()=>{const n=window.__bingo.teamLines(document.querySelector('#gTeams').value)[0];return n==='🎅'.repeat(40)&&window.BingoBoard.codePointCount(n)===40}));
+await ctx.close();
+
+const forty='WwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWw';
+const headerVps=[['iphone-portrait',390,844],['iphone-landscape',844,390],['iphone-landscape-with-bars',844,344],['android-small-portrait',360,740],['android-small-landscape',740,360],['landscape-with-bars',740,300],['iphone-se-landscape',667,330],['ipad-portrait',820,1180],['ipad-landscape',1180,820],['iphone-se',375,667]];
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(300);
+const fortyFrag=await p.evaluate(team=>window.__bingo.cardFrag({id:'FORTY',event:'2026 Penoyer Family Christmas Lights',team,goal:'line',theme:'sweater',free:true,items:window.__bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now(),q:0}),forty);
+await ctx.close();
+for(const [n,w,h] of headerVps){
+  ({ctx,p}=await mk(w,h));
+  await p.goto(BASE+'#'+fortyFrag);await p.waitForTimeout(500);await dismissHelp(p);
+  const fit=await p.evaluate(()=>{
+    const t=document.querySelector('#cTeam'), side=t&&t.closest('.side');
+    if(!t||!side)return {ok:false,reason:'missing'};
+    const tr=t.getBoundingClientRect(), sr=side.getBoundingClientRect(), de=document.documentElement;
+    const fs=parseFloat(getComputedStyle(t).fontSize)||0;
+    const overflow=tr.right>sr.right+1.5||tr.left<sr.left-1.5||tr.bottom>innerHeight+1||tr.top< -1;
+    const pageScroll=de.scrollHeight>innerHeight+1||de.scrollWidth>innerWidth+1;
+    return {ok:!overflow&&!pageScroll&&fs>=11&&t.textContent.length===40,fs,overflow,pageScroll,textLen:t.textContent.length,ellipsis:getComputedStyle(t).textOverflow==='ellipsis'};
+  });
+  ok('40-char team header fits '+n+' '+w+'x'+h,!!fit.ok,JSON.stringify(fit));
+  await ctx.close();
+}
 
 await b.close();
 })();

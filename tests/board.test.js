@@ -143,18 +143,93 @@ test('offline queue keeps a report until a flush succeeds',()=>{
   delete global.localStorage;
 });
 
-module.exports=function runBoardTests(okFn){
+test('shared limits are TEAM_MAX 40 and EVENT_MAX 120',()=>{
+  ok(B.TEAM_MAX===40,'TEAM_MAX '+B.TEAM_MAX);
+  ok(B.EVENT_MAX===120,'EVENT_MAX '+B.EVENT_MAX);
+  ok(B.EVENT_INPUT_MAX===60);
+  ok(B.THEME_MAX===20);
+  ok(B.CARD_ID_MAX===16);
+});
+test('code points count emoji as one character and do not use UTF-16 length',()=>{
+  ok(B.codePointCount('🎅')===1);
+  ok(B.codePointCount('🎅🎄')===2);
+  ok(B.codePointCount('A'.repeat(40))===40);
+  ok('🎅'.length===2); // UTF-16 units, to show why we must not use .length
+});
+test('clipTeam caps at TEAM_MAX without splitting an emoji',()=>{
+  const clipped=B.clipTeam('🎅'.repeat(41));
+  ok(clipped==='🎅'.repeat(40), 'got '+B.codePointCount(clipped));
+  ok(B.truncateTo('x🎅',1)==='x');
+  ok(B.truncateTo('x🎅',2)==='x🎅');
+});
+test('sanitizePayload truncates team/event/theme and clamps other fields so old links still report',()=>{
+  const p=B.sanitizePayload({
+    id:'ABCD1',team:'T'.repeat(100),event:'E'.repeat(200),goal:'nope',
+    needed:99,marked:-3,locked:false,theme:'z'.repeat(50),test:false,updatedMs:1
+  });
+  ok(B.codePointCount(p.team)===B.TEAM_MAX);
+  ok(B.codePointCount(p.event)===B.EVENT_MAX);
+  ok(p.goal==='line');
+  ok(p.needed===25&&p.marked===0);
+  ok(B.codePointCount(p.theme)===B.THEME_MAX);
+  ok(p.lockMs===null);
+});
+test('applyReport accepts an over-long team by truncating instead of rejecting',()=>{
+  const store=B.makeStore();
+  const r=store.upsert({id:'LONG1',team:'Z'.repeat(100),event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:2,marked:6,locked:false,updatedMs:1,test:false},'cccccccccccccccc');
+  ok(r.ok&&r.row.team==='Z'.repeat(B.TEAM_MAX),'ok='+r.ok+' teamLen='+(r.row&&B.codePointCount(r.row.team))+' err='+r.error);
+});
+test('flushQueue drops a 4xx validation error with a warning and does not retry it',async()=>{
+  const mem={};
+  const prevLS=global.localStorage, prevFetch=global.fetch, prevCfg=global.BOARD_CONFIG, prevWarn=console.warn;
+  global.localStorage={getItem:k=>mem[k]||null,setItem:(k,v)=>{mem[k]=v},removeItem:k=>{delete mem[k]}};
+  const warns=[];
+  console.warn=(...a)=>warns.push(a.join(' '));
+  global.BOARD_CONFIG={provider:'mock',mockUrl:'http://127.0.0.1:9',supabaseUrl:'',supabaseAnonKey:''};
+  global.fetch=async()=>({ok:false,status:400,text:async()=>'bad team'});
+  B.writeQueue([]);
+  B.enqueue({id:'XXXXX',team:'X',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:1,marked:1,locked:false,updatedMs:1,test:false},'1111111111111111');
+  ok(B.readQueue().length===1);
+  await B.flushQueue();
+  const left=B.readQueue().length;
+  const warned=warns.some(w=>/validation error \(400\)/.test(w));
+  console.warn=prevWarn;global.fetch=prevFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS;
+  ok(left===0&&warned,'left='+left+' warns='+JSON.stringify(warns));
+});
+test('flushQueue keeps a report after a 5xx so it can retry',async()=>{
+  const mem={};
+  const prevLS=global.localStorage, prevFetch=global.fetch, prevCfg=global.BOARD_CONFIG;
+  global.localStorage={getItem:k=>mem[k]||null,setItem:(k,v)=>{mem[k]=v},removeItem:k=>{delete mem[k]}};
+  global.BOARD_CONFIG={provider:'mock',mockUrl:'http://127.0.0.1:9',supabaseUrl:'',supabaseAnonKey:''};
+  global.fetch=async()=>({ok:false,status:503,text:async()=>'busy'});
+  B.writeQueue([]);
+  B.enqueue({id:'YYYYY',team:'Y',event:'2026 Penoyer Family Christmas Lights',goal:'line',needed:1,marked:1,locked:false,updatedMs:1,test:false},'1111111111111111');
+  await B.flushQueue();
+  const left=B.readQueue().length;
+  global.fetch=prevFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS;
+  ok(left===1,'left='+left);
+});
+test('isFatalClientError treats validation 4xx as final and leaves 429/5xx retryable',()=>{
+  ok(B.isFatalClientError(400)&&B.isFatalClientError(403)&&B.isFatalClientError(422));
+  ok(!B.isFatalClientError(429)&&!B.isFatalClientError(408)&&!B.isFatalClientError(503)&&!B.isFatalClientError(0));
+});
+
+module.exports=async function runBoardTests(okFn){
   const results=[];
   for(const t of tests){
-    try{t.fn();results.push({name:t.name,pass:true});if(okFn)okFn(t.name,true);}
-    catch(e){results.push({name:t.name,pass:false,err:String(e&&e.message||e)});if(okFn)okFn(t.name,false,String(e&&e.message||e));else throw e}
+    try{
+      const ret=t.fn();
+      if(ret&&typeof ret.then==='function')await ret;
+      results.push({name:t.name,pass:true});if(okFn)okFn(t.name,true);
+    }catch(e){results.push({name:t.name,pass:false,err:String(e&&e.message||e)});if(okFn)okFn(t.name,false,String(e&&e.message||e));else throw e}
   }
   return results;
 };
 
 if(require.main===module){
-  const r=module.exports((name,pass,err)=>{console.log((pass?'PASS':'FAIL')+' '+name+(err?' — '+err:''))});
-  const fail=r.filter(x=>!x.pass).length;
-  console.log('board unit '+r.length+': '+(r.length-fail)+' passed, '+fail+' failed');
-  process.exit(fail?1:0);
+  module.exports((name,pass,err)=>{console.log((pass?'PASS':'FAIL')+' '+name+(err?' — '+err:''))}).then(r=>{
+    const fail=r.filter(x=>!x.pass).length;
+    console.log('board unit '+r.length+': '+(r.length-fail)+' passed, '+fail+' failed');
+    process.exit(fail?1:0);
+  }).catch(e=>{console.error(e);process.exit(1)});
 }

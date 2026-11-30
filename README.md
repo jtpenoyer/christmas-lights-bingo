@@ -40,7 +40,7 @@ Card themes include a tileable pixel-knit Ugly Sweater, photo backgrounds for Ru
 
 ## Leaderboard (prototype, `leaderboard` branch)
 
-A live, event-scoped leaderboard ranks teams from the same year + family name (for example “2026 Penoyer Family Christmas Lights”). Each card quietly reports its progress; marking a square is never blocked if the database is down (reports queue and retry). The board shows team, goal, squares still needed, squares marked, and lock status. It never shows another team’s card items or trivia questions. Test-mode cards go to a separate, clearly labeled test board (`leaderboard.html?event=…&test=1`).
+A live, event-scoped leaderboard ranks teams from the same year + family name (for example “2026 Penoyer Family Christmas Lights”). Each card quietly reports its progress; marking a square is never blocked if the database is down (reports queue and retry). The board shows team, goal, squares still needed, squares marked, and lock status. Team names are capped at 40 characters in the generator (shared `TEAM_MAX` in `board.js`, also the database limit) so they stay readable on the card header and the board. The year-and-family field stays at 60 characters (`EVENT_INPUT_MAX`); the full event string is capped at 120 (`EVENT_MAX`). Over-long names from an older or handmade link are truncated before a report is sent. It never shows another team’s card items or trivia questions. Test-mode cards go to a separate, clearly labeled test board (`leaderboard.html?event=…&test=1`).
 
 Ranking:
 1. Locked-in (finished) teams first, earliest lock-in time at the top.

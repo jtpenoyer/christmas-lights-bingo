@@ -10,16 +10,16 @@ begin;
 create table if not exists public.reports (
   card_id text not null,
   test boolean not null default false,
-  event text not null check (char_length(event) between 1 and 120),
+  event text not null check (char_length(event) between 1 and 120), -- EVENT_MAX in board.js
   event_key text not null check (char_length(event_key) = 8),
-  team text not null check (char_length(team) between 1 and 80),
+  team text not null check (char_length(team) between 1 and 40), -- TEAM_MAX in board.js
   goal text not null check (goal in ('line','two','three','corners','x','plus','frame','blackout')),
   needed smallint not null check (needed between 0 and 25),
   marked smallint not null check (marked between 0 and 25),
   locked boolean not null default false,
   lock_ms bigint,
   updated_ms bigint not null,
-  theme text not null default '' check (char_length(theme) <= 20),
+  theme text not null default '' check (char_length(theme) <= 20), -- THEME_MAX in board.js
   wk text not null check (wk ~ '^[0-9a-f]{16}$'),
   primary key (card_id, test)
 );
@@ -80,8 +80,8 @@ begin
 
   v_id := payload->>'id';
   v_test := coalesce((payload->>'test')::boolean, false);
-  v_event := trim(payload->>'event');
-  v_team := trim(payload->>'team');
+  v_event := left(trim(payload->>'event'), 120);
+  v_team := left(trim(payload->>'team'), 40);
   v_goal := payload->>'goal';
   v_needed := (payload->>'needed')::int;
   v_marked := (payload->>'marked')::int;
@@ -93,7 +93,7 @@ begin
   if v_id is null or v_id !~ '^[A-Za-z0-9]{1,16}$' then
     raise exception 'bad card id' using errcode = '22023';
   end if;
-  if v_team is null or char_length(v_team) < 1 or char_length(v_team) > 80 then
+  if v_team is null or char_length(v_team) < 1 or char_length(v_team) > 40 then
     raise exception 'bad team' using errcode = '22023';
   end if;
   if v_event is null or char_length(v_event) < 1 or char_length(v_event) > 120 then
