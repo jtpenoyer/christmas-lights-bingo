@@ -164,7 +164,7 @@ function onCellTap(e){var el=e.target.closest('.cell');if(!el||verifyMode)return
  lastTap={i:i,t:now,wasMarked:true};
  if(now-(onCellTap.hintT||0)>4000){onCellTap.hintT=now;setTimeout(function(){if(lastTap.i===i&&lastTap.t===now)toast('Double-tap a marked square to un-mark it')},460)}
 }
-function boardWriteKey(){try{var p=C&&(C.raw||encodeCard(C));return p?sig('c|'+p):''}catch(e){return ''}}
+function boardWriteKey(){try{if(S&&S.boardWk&&/^[0-9a-f]{16}$/.test(S.boardWk))return S.boardWk;var p=C&&(C.raw||encodeCard(C));var k=p?sig('c|'+p):'';if(k&&S){S.boardWk=k;save()}return k}catch(e){return ''}}
 function queueBoardReport(){try{if(typeof BingoBoard==='undefined'||!C||!S||verifyMode||(tamper&&tamper.length))return;BingoBoard.reportProgress(C,S,{test:qTestMode(),wk:boardWriteKey(),verify:verifyMode,tamper:tamper&&tamper.length})}catch(e){}}
 function openLeaderboard(event,test){var u=(typeof BingoBoard!=='undefined'&&BingoBoard.boardUrl)?BingoBoard.boardUrl(event,!!test):('leaderboard.html?event='+encodeURIComponent(event||'')+(test?'&test=1':''));try{window.open(u,'_blank')}catch(e){location.href=u}}
 function commit(added){var before=commit.wasWin;save();render();queueBoardReport();var win=!!goalResult();if(added&&win&&!before)setTimeout(lockPrompt,250);commit.wasWin=win}

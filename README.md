@@ -54,20 +54,15 @@ Official certificate ties are still decided by the first certificate image poste
 
 The site is a static GitHub Pages app, so the backend has to work from the browser with a public client key and tight rules. **Supabase** (free tier) is the best fit:
 
-- A single SQL script (`board.sql`) is the entire backend: a private table, a public view, and a `report_card` function.
+- A single SQL script (`board.sql`) is the entire backend: a private table, a public view, and a `report_card` function. It has been applied to the `ChristmasLightsBingoLeaderboard` project as migrations `leaderboard_v1` and `leaderboard_v1_security` (project ref `kyzbktbicjmxcgkcdrvh`, region `us-west-2`).
 - The card’s signed-link signature (`&s=`, 16 hex characters) is the write key. A client can only update its own card. Readers of the public `board` view never see that key, so opening the leaderboard cannot hijack a card. (Firebase Realtime Database / Firestore security rules cannot hide a write key on a publicly readable node or verify HMAC, and a Cloud Function to do it usually needs a paid Blaze plan — more setup than we want for Jeff.)
-- The project URL and the **anon / publishable** key are public config, the same class of values as a Firebase API key. The **service_role** key is a secret and must never be pasted into the app, a commit, or chat.
-- Until those public values are filled into `board-config.js`, the app runs in clearly labeled **demo mode** (a simulated board on the device, plus sample teams for the default event).
+- The project URL and the **anon / publishable** key are public config, the same class of values as a Firebase API key, and are already in `board-config.js` (`provider: 'supabase'`). The **service_role** key is a secret and must never be pasted into the app, a commit, or chat.
+- If those public values are cleared, the app falls back to clearly labeled **demo mode** (a simulated board on the device, plus sample teams for the default event).
 
-How Jeff sets this up (no secrets in chat):
+Optional, later: under **Project Settings → API**, restrict the anon key to the preview (and, after a merge, official) GitHub Pages origins. You do not need to re-run `board.sql` unless you start a new project; if you do, paste the full current `board.sql` once.
 
-1. Create a free account at https://supabase.com and a new project (any region close to Colorado is fine). Wait until the project shows as ready.
-2. In the project, open **SQL Editor**, paste the full contents of `board.sql` from this repo, and run it once.
-3. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key (sometimes labeled “publishable”). Do **not** copy the `service_role` secret key. You do not need to send that secret to anyone.
-4. Reply with only those two public values (the Project URL and the anon key). They will be placed in `board-config.js` (`provider: 'supabase'`) and the preview / a future official release can be rebuilt. Domain restrictions can also be added later under API settings if desired.
-
-Local / prototype testing does not need an account: `node tests/board.test.js` covers the squares-needed math, ranking, event scoping, test-mode isolation, write-key rules, and the offline queue. `node tests/board-mock.js` is a local HTTP stand-in of the same REST API.
+Local unit tests do not need the live project: `node tests/board.test.js` covers the squares-needed math, ranking, event scoping, test-mode isolation, write-key rules, and the offline queue. `node tests/board-mock.js` is a local HTTP stand-in of the same REST API. The Playwright e2e suite forces demo mode so it never writes to the live database.
 
 ### Preview hosting
 
-The live site at https://jtpenoyer.github.io/christmas-lights-bingo/ stays on tagged **v1.0** (`main`, commit 75f9ffd) until this branch is deliberately merged. A separate public preview repo can serve this branch in demo mode so phones can try the UI without a database account.
+The live site at https://jtpenoyer.github.io/christmas-lights-bingo/ stays on tagged **v1.0** (`main`, commit 75f9ffd) until this branch is deliberately merged. The preview repo at https://jtpenoyer.github.io/christmas-lights-bingo-preview/ serves this `leaderboard` branch live against the Supabase project (not demo mode).

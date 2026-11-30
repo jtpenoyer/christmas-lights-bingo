@@ -1,5 +1,9 @@
 -- Christmas Lights Bingo — leaderboard backend
--- Paste this entire script into the Supabase SQL Editor and run it once.
+-- Applied to the Supabase project as migrations (leaderboard_v1 and
+-- leaderboard_v1_security). This file is the complete script for a
+-- fresh project: paste it into the SQL Editor and run it once, or
+-- apply it as a single migration.
+--
 -- It creates a private table (with the write key), a public view that
 -- never exposes that key, and a function cards use to report progress.
 -- The public "anon" key can read the board and call the function, but
@@ -25,27 +29,51 @@ create table if not exists public.reports (
 );
 
 create index if not exists reports_event_key_test_idx on public.reports (event_key, test);
+create index if not exists reports_event_test_idx on public.reports (event, test);
+
+alter table public.reports enable row level security;
+revoke all on public.reports from anon, authenticated, public;
+-- Public may read every column except the write key. Combined with a
+-- security_invoker view, this keeps wk off the Data API even if someone
+-- queries public.reports directly.
+grant select (
+  card_id, test, event, event_key, team, goal, needed, marked,
+  locked, lock_ms, updated_ms, theme
+) on public.reports to anon, authenticated;
+
+drop policy if exists reports_public_read on public.reports;
+create policy reports_public_read
+  on public.reports
+  for select
+  to anon, authenticated
+  using (true);
+-- No insert/update/delete policies: writes go only through report_card.
 
 -- Public board: same rows, no write key, no card items, no trivia.
-create or replace view public.board as
+-- security_invoker so the view uses the caller's RLS and privileges
+-- (anon cannot select wk).
+drop view if exists public.board;
+create view public.board
+  with (security_invoker = true)
+  as
   select card_id, test, event, event_key, team, goal, needed, marked,
          locked, lock_ms, updated_ms, theme
     from public.reports;
 
--- Lock down the private table. Only the function below may write it.
-alter table public.reports enable row level security;
-revoke all on public.reports from anon, authenticated, public;
 grant select on public.board to anon, authenticated;
 
 create or replace function public.event_key_from(p_event text)
 returns text
 language sql
 immutable
+set search_path = public
 as $$
   -- Stored index helper only. The web app filters the board by the exact
   -- event string, so this does not have to match the JavaScript hash.
   select substr(md5(trim(p_event)), 1, 8);
 $$;
+
+revoke all on function public.event_key_from(text) from public;
 
 create or replace function public.report_card(payload jsonb, wk text)
 returns void
@@ -143,6 +171,10 @@ begin
 end;
 $$;
 
+-- report_card is intentionally SECURITY DEFINER and executable by the
+-- public anon key: that is the app's write API. The function checks the
+-- per-card write key and never returns wk. Advisors that flag this are
+-- expected and should be left in place.
 revoke all on function public.report_card(jsonb, text) from public;
 grant execute on function public.report_card(jsonb, text) to anon, authenticated;
 

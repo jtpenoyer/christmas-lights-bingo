@@ -21,7 +21,11 @@ const testListed=await fetch(mock.url+'/rest/v1/board?event=eq.'+encodeURICompon
 ok('LB mock test board does not include the live mock team',Array.isArray(testListed)&&testListed.length===0,'n='+(testListed&&testListed.length));
 await mock.close();
 const b=await chromium.launch();
+// Force demo mode in e2e so a built site with live Supabase config never
+// writes to the real project during automated tests.
+const forceDemo=()=>{let cfg;Object.defineProperty(window,'BOARD_CONFIG',{configurable:true,enumerable:true,get(){return cfg},set(v){cfg=Object.assign({},v||{},{provider:'demo',supabaseUrl:'',supabaseAnonKey:'',mockUrl:''})}})};
 const mk=async(w,h,opt={})=>{const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:2,isMobile:true,hasTouch:true,userAgent:opt.ua});
+ await ctx.addInitScript(forceDemo);
  if(opt.stubShare)await ctx.addInitScript(()=>{window.__shareCalls=[];window.__clipWrites=[];navigator.share=async d=>{window.__shareCalls.push({text:d.text||'',title:d.title||'',files:d.files?d.files.length:0})};navigator.canShare=()=>true;if(!navigator.clipboard)navigator.clipboard={};navigator.clipboard.write=async items=>{const types=[];for(const it of items||[]){if(it&&it.types)types.push(...[...it.types]);else if(it&&it.type)types.push(it.type)}window.__clipWrites.push(types);return}});
  if(opt.noShare)await ctx.addInitScript(()=>{try{delete Navigator.prototype.share;delete Navigator.prototype.canShare}catch(e){}navigator.share=undefined;navigator.canShare=undefined;window.__noNav=1});
  const p=await ctx.newPage();p.on('pageerror',e=>results.push('FAIL pageerror '+e.message));p.on('dialog',d=>d.accept());return {ctx,p}};
@@ -602,6 +606,30 @@ ok('a different event board does not show the Penoyer demo roster',!otherTeams.i
 // Demo mode seeds whatever event is opened. That's OK as long as Penoyer teams are not mixed in from the other event key.
 const otherEventLabel=await p.locator('#lbEvent').textContent();
 ok('other event board is labeled with that event name',/2026 Other Family Christmas Lights/.test(otherEventLabel),otherEventLabel);
+await ctx.close();
+
+// failed-trivia swap must keep the original write key so later reports are not rejected
+({ctx,p}=await mk(390,844));
+const wkSwapUrl=await cornersLink(p,'SWAPWK');
+await p.goto(wkSwapUrl);await p.waitForTimeout(600);await dismissHelp(p);
+const wkBefore=await p.evaluate(()=>window.__bingo.boardWriteKey());
+ok('test card stashes a 16-hex write key on open',/^[0-9a-f]{16}$/.test(wkBefore));
+await completeCorners(p);
+await confirmLock(p);await answerQ(p,'wrong');
+await p.waitForTimeout(2200);
+const afterWkSwap=await p.evaluate(()=>{
+  const marks=window.__bingo.state.marks, needed=window.__bingo.squaresNeeded('corners',marks);
+  const wk=window.__bingo.boardWriteKey();
+  const ev=window.__bingo.card.event, id=window.__bingo.card.id;
+  return {needed, locked:!!window.__bingo.state.locked, wk, ev, id, marked:marks.filter(Boolean).length};
+});
+ok('write key is unchanged after a failed-trivia swap',afterWkSwap.wk===wkBefore,'before '+wkBefore+' after '+afterWkSwap.wk);
+ok('swap unmarks a square so the card is no longer a completed goal',afterWkSwap.needed>=1&&!afterWkSwap.locked,'needed '+afterWkSwap.needed);
+const demoRow=await p.evaluate(async ev=>{
+  const rows=await window.BingoBoard.listBoard(ev,true);
+  return rows.find(r=>r.team==='Trivia Team')||rows[0]||null;
+},afterWkSwap.ev);
+ok('demo/offline board still accepts the post-swap report with the original write key',!!demoRow&&demoRow.needed>=1&&!demoRow.locked,JSON.stringify(demoRow&&{needed:demoRow.needed,locked:demoRow.locked,marked:demoRow.marked,id:demoRow.id||demoRow.card_id}));
 await ctx.close();
 
 // ================= team name limits =================
