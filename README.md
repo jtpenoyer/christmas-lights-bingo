@@ -37,3 +37,37 @@ Tests and screenshots use dummy questions (`TEST 1`, `TEST 2`, …) via `&qtest=
 The generator has an **🧪 Open in test mode** button on each card (for the organizer only). It opens the dummy question and stores marks separately so it will not change the real card. Share, Copy, QR, and Share all still send the real link.
 
 Card themes include a tileable pixel-knit Ugly Sweater, photo backgrounds for Rudolph (glowing nose) and Griswold Vacation (a house covered in white lights), plus **Mean One** — original lime-fur and Santa-suit textures, without any character likeness.
+
+## Leaderboard (prototype, `leaderboard` branch)
+
+A live, event-scoped leaderboard ranks teams from the same year + family name (for example “2026 Penoyer Family Christmas Lights”). Each card quietly reports its progress; marking a square is never blocked if the database is down (reports queue and retry). The board shows team, goal, squares still needed, squares marked, and lock status. It never shows another team’s card items or trivia questions. Test-mode cards go to a separate, clearly labeled test board (`leaderboard.html?event=…&test=1`).
+
+Ranking:
+1. Locked-in (finished) teams first, earliest lock-in time at the top.
+2. Then fewest squares still needed to complete the goal (the shortest remaining path, min over every way to satisfy it).
+3. Ties break by most squares marked, then by most recent progress, then by team name.
+4. A team with exactly one square left flashes “ONE AWAY!”
+
+Official certificate ties are still decided by the first certificate image posted in the group chat; the board is a live feed, not a replacement for that rule.
+
+### Backend: Supabase (recommended)
+
+The site is a static GitHub Pages app, so the backend has to work from the browser with a public client key and tight rules. **Supabase** (free tier) is the best fit:
+
+- A single SQL script (`board.sql`) is the entire backend: a private table, a public view, and a `report_card` function.
+- The card’s signed-link signature (`&s=`, 16 hex characters) is the write key. A client can only update its own card. Readers of the public `board` view never see that key, so opening the leaderboard cannot hijack a card. (Firebase Realtime Database / Firestore security rules cannot hide a write key on a publicly readable node or verify HMAC, and a Cloud Function to do it usually needs a paid Blaze plan — more setup than we want for Jeff.)
+- The project URL and the **anon / publishable** key are public config, the same class of values as a Firebase API key. The **service_role** key is a secret and must never be pasted into the app, a commit, or chat.
+- Until those public values are filled into `board-config.js`, the app runs in clearly labeled **demo mode** (a simulated board on the device, plus sample teams for the default event).
+
+How Jeff sets this up (no secrets in chat):
+
+1. Create a free account at https://supabase.com and a new project (any region close to Colorado is fine). Wait until the project shows as ready.
+2. In the project, open **SQL Editor**, paste the full contents of `board.sql` from this repo, and run it once.
+3. Open **Project Settings → API**. Copy the **Project URL** and the **anon public** key (sometimes labeled “publishable”). Do **not** copy the `service_role` secret key. You do not need to send that secret to anyone.
+4. Reply with only those two public values (the Project URL and the anon key). They will be placed in `board-config.js` (`provider: 'supabase'`) and the preview / a future official release can be rebuilt. Domain restrictions can also be added later under API settings if desired.
+
+Local / prototype testing does not need an account: `node tests/board.test.js` covers the squares-needed math, ranking, event scoping, test-mode isolation, write-key rules, and the offline queue. `node tests/board-mock.js` is a local HTTP stand-in of the same REST API.
+
+### Preview hosting
+
+The live site at https://jtpenoyer.github.io/christmas-lights-bingo/ stays on tagged **v1.0** (`main`, commit 75f9ffd) until this branch is deliberately merged. A separate public preview repo can serve this branch in demo mode so phones can try the UI without a database account.

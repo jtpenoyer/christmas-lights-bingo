@@ -231,3 +231,11 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 .imgpreview{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:10px}
 .imgpreview img{max-width:min(92vw,520px);max-height:70vh;border-radius:12px;box-shadow:0 8px 30px #000;background:#fff}
 .imgpreview p{color:#fff;font-weight:800;text-align:center;margin:0}
+
+/* leaderboard button + page */
+body.boardpage{overflow:hidden;display:flex;flex-direction:column}
+body.boardpage .bgpat,body.boardpage .snow{position:fixed}
+#btnBoard{white-space:nowrap}
+#card.short #btnBoard{padding:6px 6px;font-size:12px}
+#card.short .footer{gap:4px}
+#card.land .footer #btnBoard,#card.land .footer #btnMenu,#card.land .footer #btnHelp{padding:7px 8px}

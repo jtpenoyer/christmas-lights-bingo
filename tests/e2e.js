@@ -5,6 +5,21 @@ process.on('exit',()=>{const out=results.join('\n')+'\n\nTOTAL '+results.length+
 const IOS_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const AND_UA='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
 (async()=>{
+const runBoard=require('/workspace/christmas-bingo/tests/board.test.js');
+runBoard((name,pass,err)=>ok('LB unit: '+name,pass,err));
+const createBoardMock=require('/workspace/christmas-bingo/tests/board-mock.js');
+const mock=await createBoardMock();
+const ev='2026 Penoyer Family Christmas Lights';
+const payload={id:'MOCK1',team:'Mock Team',event:ev,goal:'line',needed:2,marked:6,locked:false,updatedMs:Date.now(),test:false};
+let mr=await fetch(mock.url+'/rest/v1/rpc/report_card',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload,wk:'0123456789abcdef'})});
+ok('LB mock accepts a first write for a card',mr.status===204,'status '+mr.status);
+mr=await fetch(mock.url+'/rest/v1/rpc/report_card',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload:Object.assign({},payload,{team:'Stolen'}),wk:'fedcba9876543210'})});
+ok('LB mock rejects a write to someone else\'s card',mr.status===403,'status '+mr.status);
+const listed=await fetch(mock.url+'/rest/v1/board?event=eq.'+encodeURIComponent(ev)+'&test=eq.false').then(x=>x.json());
+ok('LB mock list keeps the original team and never returns a write key',Array.isArray(listed)&&listed.length===1&&listed[0].team==='Mock Team'&&!('wk' in listed[0])&&JSON.stringify(listed).indexOf('0123456789abcdef')<0,JSON.stringify(listed));
+const testListed=await fetch(mock.url+'/rest/v1/board?event=eq.'+encodeURIComponent(ev)+'&test=eq.true').then(x=>x.json());
+ok('LB mock test board does not include the live mock team',Array.isArray(testListed)&&testListed.length===0,'n='+(testListed&&testListed.length));
+await mock.close();
 const b=await chromium.launch();
 const mk=async(w,h,opt={})=>{const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:2,isMobile:true,hasTouch:true,userAgent:opt.ua});
  if(opt.stubShare)await ctx.addInitScript(()=>{window.__shareCalls=[];window.__clipWrites=[];navigator.share=async d=>{window.__shareCalls.push({text:d.text||'',title:d.title||'',files:d.files?d.files.length:0})};navigator.canShare=()=>true;if(!navigator.clipboard)navigator.clipboard={};navigator.clipboard.write=async items=>{const types=[];for(const it of items||[]){if(it&&it.types)types.push(...[...it.types]);else if(it&&it.type)types.push(it.type)}window.__clipWrites.push(types);return}});
@@ -527,6 +542,66 @@ await confirmLock(p);await answerQ(p,'correct');await p.waitForTimeout(1400);
 ok('certificate screenshot is in test mode',await p.locator('.testbadge').isVisible());
 ok('fresh certificate + send prompt still fits without scrolling',await p.evaluate(()=>{const b=document.querySelector('.modal .box');return !!b&&b.scrollHeight<=b.clientHeight+1}));
 await p.screenshot({path:SS+'40-certificate-test-mode.png'});
+await ctx.close();
+
+// ================= live leaderboard =================
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(400);
+ok('generator has a Leaderboard button',await p.locator('#gBoard').count()===1&&/Leaderboard/.test(await p.locator('#gBoard').textContent()));
+const genHref=await p.evaluate(()=>{const ev=window.__bingo.familyEvent(document.querySelector('#gEvent').value);return window.BingoBoard.boardUrl(ev,false)});
+ok('generator leaderboard URL is scoped to the event and is not a test board',/leaderboard\.html/.test(genHref)&&/event=/.test(genHref)&&!/test=1/.test(genHref),genHref);
+
+await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+const footer=await p.evaluate(()=>[...document.querySelectorAll('#cFooter .btn')].filter(b=>!b.classList.contains('hidden')).map(b=>b.id+' '+(b.textContent||'').replace(/\s+/g,' ').trim()));
+ok('card footer order is Leaderboard, Theme, Help',footer.length>=3&&footer[0].startsWith('btnBoard')&&/Leaderboard/.test(footer[0])&&footer[1].startsWith('btnMenu')&&footer[2].startsWith('btnHelp'),JSON.stringify(footer));
+await p.screenshot({path:SS+'43-card-leaderboard-link.png'});
+
+// offline queue: a closed mock URL must not block marking
+await p.evaluate(()=>{window.BOARD_CONFIG.provider='mock';window.BOARD_CONFIG.mockUrl='http://127.0.0.1:1';window.BingoBoard.writeQueue([])});
+const beforeMarks=await p.evaluate(()=>window.__bingo.state.marks.filter(Boolean).length);
+await p.locator('#grid .cell[data-i="0"]').tap({force:true});await p.waitForTimeout(300);
+const afterMarks=await p.evaluate(()=>window.__bingo.state.marks.filter(Boolean).length);
+const qn=await p.evaluate(()=>window.BingoBoard.readQueue().length);
+ok('marking a square still works when the database is unreachable',afterMarks===beforeMarks+1,'before '+beforeMarks+' after '+afterMarks);
+ok('offline queue holds the report when the database is unreachable',qn>=1,'queue '+qn);
+await ctx.close();
+
+({ctx,p}=await mk(390,844));
+const evQ=encodeURIComponent('2026 Penoyer Family Christmas Lights');
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ);await p.waitForTimeout(700);
+ok('live event board shows a demo-mode banner',/DEMO MODE/.test(await p.locator('#lbFlags').innerText()));
+ok('live event board is not labeled as the test board',!/TEST BOARD/.test(await p.locator('#lbFlags').innerText()));
+const liveTeams=await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent));
+ok('live event board shows demo teams and no test-only teams',liveTeams.includes('Demo Dasher')&&!liveTeams.some(t=>/🧪/.test(t)),JSON.stringify(liveTeams));
+ok('locked demo teams are listed first',await p.evaluate(()=>{const rows=[...document.querySelectorAll('.lb-row')];return rows.length>=2&&rows[0].classList.contains('locked')&&rows[1].classList.contains('locked')&&+rows[0].dataset.rank===1}));
+ok('one-away teams flash a one away state',await p.locator('.lb-row.oneaway').count()>=1&&/ONE AWAY/.test(await p.locator('.lb-row.oneaway').first().innerText()));
+ok('board rows show team, goal, squares needed and squares marked, but not card items or trivia',await p.evaluate(()=>{
+  const t=document.body.innerText;
+  return /Demo Dasher/.test(t)&&/Single Line|Four Corners|Plus Sign/.test(t)&&/square/.test(t)&&!/Baby Yoda|Giant Santa|TEST 1:/.test(t);
+}));
+await p.screenshot({path:SS+'41-leaderboard-phone.png'});
+await ctx.close();
+
+({ctx,p}=await mk(1280,800,{ua:'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'}));
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ);await p.waitForTimeout(700);
+await p.screenshot({path:SS+'42-leaderboard-laptop.png'});
+ok('laptop leaderboard is populated',await p.locator('.lb-row').count()>=4);
+await ctx.close();
+
+({ctx,p}=await mk(390,844));
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ+'&test=1');await p.waitForTimeout(700);
+ok('test board is clearly labeled and does not show live demo teams',/TEST BOARD/.test(await p.locator('#lbFlags').innerText())&&!((await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent))).includes('Demo Dasher')));
+const testTeams=await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent));
+ok('test board lists only test-tagged demo teams',testTeams.length>=1&&testTeams.every(t=>/🧪/.test(t)),JSON.stringify(testTeams));
+await ctx.close();
+
+({ctx,p}=await mk(390,844));
+await p.goto('http://localhost:8765/leaderboard.html?event='+encodeURIComponent('2026 Other Family Christmas Lights'));await p.waitForTimeout(700);
+const otherTeams=await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent));
+ok('a different event board does not show the Penoyer demo roster',!otherTeams.includes('Demo Dasher')&&!otherTeams.includes('Demo Dancer'),JSON.stringify(otherTeams));
+// Demo mode seeds whatever event is opened. That's OK as long as Penoyer teams are not mixed in from the other event key.
+const otherEventLabel=await p.locator('#lbEvent').textContent();
+ok('other event board is labeled with that event name',/2026 Other Family Christmas Lights/.test(otherEventLabel),otherEventLabel);
 await ctx.close();
 
 await b.close();

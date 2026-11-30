@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b3121f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lights Bingo">
+<title>Leaderboard · Christmas Lights Bingo</title>
+<style>/*CSS*/</style>
+<style>/*BOARDCSS*/</style>
+</head>
+<body class="boardpage" data-theme="sweater" data-bingo="a">
+<div class="bgpat"></div><div class="snow"></div>
+<div class="lights"></div>
+<div id="boardApp">
+  <header class="boardhead">
+    <h1 class="gtitle">🎄 Lights Bingo Leaderboard 🎄</h1>
+    <div class="board-event" id="lbEvent"></div>
+    <div class="board-sub" id="lbSub">Teams in this event, ranked by how close they are to their goal.</div>
+    <div class="board-flags" id="lbFlags"></div>
+    <div class="board-actions">
+      <a class="btn" id="lbHome" href="index.html">🎁 Card generator</a>
+      <button class="btn" id="lbTheme" type="button">🎨 Theme</button>
+    </div>
+    <details class="board-how">
+      <summary>How teams are ranked</summary>
+      Finished (locked-in) teams are listed first, earliest lock-in time at the top.
+      Everyone else is ranked by how many squares they still need to complete their goal
+      (the best / shortest remaining path), then by most squares marked, then by most
+      recent progress. The board never shows another team’s card items or trivia questions.
+    </details>
+  </header>
+  <div class="board-list" id="lbList" aria-live="polite"></div>
+  <div class="board-foot">Scores update every few seconds. Official ties still go to the first certificate posted in the group chat.</div>
+</div>
+<script>/*CONFIG*/</script>
+<script>/*BOARD*/</script>
+<script>
+(function(){
+  var B=window.BingoBoard, $=function(s){return document.querySelector(s)};
+  var params=new URLSearchParams(location.search);
+  var ev=B.eventName(params.get('event')||params.get('e')||'');
+  var test=params.get('test')==='1'||params.get('qtest')==='1';
+  var theme=params.get('theme')||'sweater';
+  document.title=(test?'🧪 TEST · ':'')+ev+' · Leaderboard';
+  $('#lbEvent').textContent=ev+(test?' — Test board':'');
+  function setTheme(th){
+    var known=['sweater','rudolph','vacation','wonderland','candy','meanone'];
+    if(known.indexOf(th)<0)th='sweater';
+    theme=th;document.body.setAttribute('data-theme',th);
+  }
+  setTheme(theme);
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function flags(provider,err){
+    var h='';
+    if(test)h+='<div class="board-flag test">🧪 TEST BOARD — dummy cards only; not the official event board</div>';
+    if(provider==='demo')h+='<div class="board-flag demo">🎭 DEMO MODE — this board is simulated on this device until a live database is connected</div>';
+    else if(!err)h+='<div class="board-flag live">🔴 LIVE</div>';
+    if(err)h+='<div class="board-flag offline">⏸️ Could not reach the database — showing the last view if we have one</div>';
+    $('#lbFlags').innerHTML=h;
+  }
+  function render(rows,provider,err){
+    flags(provider,err);
+    var box=$('#lbList');
+    if(!rows||!rows.length){
+      box.innerHTML='<div class="board-empty">'+(err?'The board is temporarily unavailable.':'No teams have reported yet. Marks on a card will show up here automatically.')+'</div>';
+      return;
+    }
+    box.innerHTML=rows.map(function(r){
+      var one=r.needed===1&&!r.locked;
+      var need=r.locked?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs)):'')):('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
+      var flash=one?'<span class="lb-flash">🔥 ONE AWAY!</span>':'';
+      var cls='lb-row'+(r.locked?' locked':'')+(one?' oneaway':'');
+      return '<article class="'+cls+'" data-rank="'+r.rank+'" data-id="'+esc(r.id)+'" data-needed="'+r.needed+'">'
+        +'<div class="lb-rank">'+(r.rank===1?'🥇':r.rank===2?'🥈':r.rank===3?'🥉':r.rank)+'</div>'
+        +'<div class="lb-main"><div class="lb-team">'+esc(r.team)+'</div>'
+        +'<div class="lb-meta">🎯 '+esc(B.goalName(r.goal))+'</div></div>'
+        +'<div class="lb-stat"><div class="lb-need">'+need+' '+flash+'</div>'
+        +'<div class="lb-marked">'+r.marked+' square'+(r.marked===1?'':'s')+' marked</div></div></article>';
+    }).join('');
+  }
+  B.subscribe(ev,test,render);
+  $('#lbTheme').addEventListener('click',function(){
+    var ths=['sweater','rudolph','vacation','wonderland','candy','meanone'];
+    var names={sweater:'🧶 Ugly Sweater',rudolph:'🦌 Rudolph',vacation:'💡 Griswold Vacation',wonderland:'❄️ Winter Wonderland',candy:'🍭 Candy Cane Lane',meanone:'💚 Mean One'};
+    var m=document.createElement('div');m.className='modal';
+    m.innerHTML='<div class="box"><h2>🎨 Theme</h2><div class="themes">'+ths.map(function(t){return '<button type="button" data-th="'+t+'" class="'+(t===theme?'sel':'')+'">'+names[t]+'</button>'}).join('')+'</div><div class="row"><button class="btn big" data-act="close">Done</button></div></div>';
+    m.addEventListener('click',function(e){
+      var b=e.target.closest('[data-th],[data-act]');
+      if(!b)return;
+      if(b.dataset.th){setTheme(b.dataset.th);buildLights();m.querySelectorAll('[data-th]').forEach(function(x){x.classList.toggle('sel',x.dataset.th===theme)})}
+      if(b.dataset.act==='close')m.remove();
+    });
+    document.body.appendChild(m);
+  });
+  var bulbs={sweater:['#ff2a2a','#2aff6a','#ffffff','#ffd23f'],rudolph:['#ff0022','#ff0022','#ffcc4d','#ff6600'],vacation:['#ff2a2a','#ffd400','#2a7fff','#2aff6a','#ff4fd8','#ffffff'],wonderland:['#ffffff','#a9d3f5','#5aa9f0','#e8f5ff'],candy:['#e0115f','#ffffff','#11a84a','#ff8fb1'],meanone:['#3cff6a','#c8102e','#ffffff','#3cff6a']};
+  function buildLights(){
+    var el=$('.lights');if(!el)return;
+    var cols=bulbs[theme]||bulbs.sweater,n=Math.max(14,Math.floor(innerWidth/28)),h='',i;
+    for(i=0;i<n;i++)h+='<i class="bulb" style="--c:'+cols[i%cols.length]+';--d:'+(-(i*0.37)%1.6).toFixed(2)+'s"></i>';
+    el.innerHTML=h;
+  }
+  buildLights();addEventListener('resize',buildLights);
+  $('#lbHome').href=new URL('index.html',location.href).href;
+})();
+</script>
+</body>
+</html>

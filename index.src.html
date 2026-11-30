@@ -24,6 +24,7 @@
     <h3>1. The Event</h3>
     <label for="gEvent">Year and family name</label><input id="gEvent" type="text" maxlength="60" placeholder="2026 Penoyer Family">
     <div class="hint">Shown in small type above BINGO on each card as “🎄 {name} Christmas Lights 🎄”.</div>
+    <div class="row" style="margin-top:8px"><button class="btn" type="button" id="gBoard">📊 Leaderboard for this event</button></div>
     <label for="gTeams">Teams / vehicles (one per line, one card each)</label><textarea id="gTeams" style="min-height:110px"></textarea>
     <div class="grid2">
      <div><label for="gGoal">Bingo goal</label><select id="gGoal"></select></div>
@@ -53,7 +54,7 @@
     <div id="qBatchWarn" class="warn hidden"></div><div id="qrWarnAll" class="warn hidden"></div><div id="cardList"></div>
     <div style="margin-top:12px"><button class="btn big" id="gShareAll">📤 Share all links in one message</button></div>
    </div>
-   <div class="hint" style="text-align:center;color:var(--ink);text-shadow:1px 1px 0 var(--bg2)">Everything runs on the phone. No app store, no account, no server.</div>
+   <div class="hint" style="text-align:center;color:var(--ink);text-shadow:1px 1px 0 var(--bg2)">Everything runs on the phone. No app store. The optional live leaderboard uses a shared database when it is configured.</div>
   </div></div>
  </section>
  <section id="card" class="screen">
@@ -69,6 +70,7 @@
     <div class="footer" id="cFooter">
      <button class="btn gold pulse hidden" id="btnLock">🔒 LOCK IN!</button>
      <button class="btn gold hidden" id="btnCert">🏆 Certificate</button>
+     <button class="btn" id="btnBoard">📊 <span class="blbl">Leaderboard</span></button>
      <button class="btn" id="btnMenu">🎨 Theme</button>
      <button class="btn" id="btnHelp">❓ Help</button>
     </div>
@@ -79,6 +81,8 @@
 </div>
 <div id="toast" class="toast hidden"></div>
 <script>/*QR*/</script>
+<script>/*CONFIG*/</script>
+<script>/*BOARD*/</script>
 <script>/*APP*/</script>
 </body>
 </html>

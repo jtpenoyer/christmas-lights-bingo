@@ -1,0 +1,51 @@
+/* Leaderboard page — festive, readable on a phone, bold on a TV */
+html,body{height:100%}
+body.boardpage{margin:0;min-height:100%;display:flex;flex-direction:column}
+#boardApp{position:relative;z-index:3;flex:1;display:flex;flex-direction:column;min-height:0;padding:10px 14px calc(16px + env(safe-area-inset-bottom))}
+.boardhead{text-align:center;flex:0 0 auto;margin-bottom:8px}
+.boardhead .gtitle{font-size:clamp(26px,5vw,52px);margin:4px 0 0}
+.board-event{font-weight:900;font-size:clamp(16px,3.2vw,28px);color:var(--ink);text-shadow:1px 1px 0 var(--bg2);margin:4px 0 2px}
+.board-sub{font-weight:700;font-size:clamp(12px,2.2vw,16px);opacity:.95;margin-bottom:6px}
+.board-flags{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0}
+.board-flag{font-weight:900;border-radius:999px;padding:6px 12px;font-size:clamp(12px,2.4vw,16px);border:3px dashed #fff}
+.board-flag.demo{background:#ffd400;color:#3b220f;border-color:#c8102e}
+.board-flag.test{background:#ffd400;color:#3b220f;border-color:#c8102e}
+.board-flag.live{background:#0f6b34;color:#fff;border-color:#ffd23f}
+.board-flag.offline{background:#333;color:#fff;border-color:#ffd23f}
+.board-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
+.board-actions .btn{text-decoration:none;display:inline-block}
+.board-how{max-width:720px;margin:0 auto 10px;background:rgba(255,255,255,.78);color:var(--cellink);border-radius:12px;padding:8px 12px;font-weight:700;font-size:clamp(12px,2.2vw,15px);line-height:1.4}
+.board-how summary{cursor:pointer;font-weight:900}
+.board-list{flex:1;min-height:0;overflow:auto;max-width:1100px;width:100%;margin:0 auto;padding:4px}
+.board-empty{text-align:center;font-weight:800;padding:30px 12px;font-size:clamp(16px,3vw,22px)}
+.lb-row{display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 12px;align-items:center;background:var(--paper);color:var(--cellink);border:3px solid var(--accent2);border-radius:16px;padding:10px 12px;margin:0 0 10px;box-shadow:0 4px 0 rgba(0,0,0,.2);animation:lb-in .35s ease-out}
+@keyframes lb-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.lb-row.locked{background:linear-gradient(#fff6c8,#ffe27a);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent2),0 4px 0 rgba(0,0,0,.2)}
+.lb-row.oneaway{border-color:#c8102e;animation:oneaway 1s ease-in-out infinite alternate}
+@keyframes oneaway{from{box-shadow:0 0 0 0 rgba(200,16,46,.1)}to{box-shadow:0 0 0 8px rgba(200,16,46,.35),0 0 18px #ffd23f}}
+.lb-rank{grid-row:1 / span 3;font-family:var(--hdrfont,inherit);font-weight:900;font-size:clamp(26px,6vw,44px);color:var(--accent);text-align:center;line-height:1;text-shadow:2px 2px 0 var(--accent2);align-self:center}
+.lb-row[data-rank="1"] .lb-rank{color:#c8102e}
+.lb-main{min-width:0}
+.lb-team{font-weight:900;font-size:clamp(18px,4.2vw,30px);line-height:1.15;overflow-wrap:anywhere;hyphens:auto}
+.lb-meta{font-weight:700;font-size:clamp(12px,2.4vw,16px);margin-top:2px;opacity:.95}
+.lb-stat{grid-column:2;text-align:left;font-weight:900;white-space:normal}
+.lb-need{font-size:clamp(16px,3.4vw,24px);line-height:1.15}
+.lb-row.locked .lb-need{color:#0f6b34}
+.lb-row.oneaway .lb-need{color:#c8102e}
+.lb-flash{display:inline-block;margin-left:4px;font-weight:900;color:#c8102e;animation:pulse 1s infinite}
+.lb-marked{font-size:clamp(11px,2vw,14px);font-weight:700;opacity:.9;margin-top:2px}
+.board-foot{text-align:center;font-weight:700;font-size:12px;opacity:.95;margin-top:8px;flex:0 0 auto;position:relative;z-index:4;background:rgba(255,248,231,.9);padding:8px 10px;border-radius:10px}
+@media (min-width:900px){
+  #boardApp{padding:18px 28px 24px}
+  .board-list{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px}
+  .lb-row{margin:0}
+  .board-empty{grid-column:1/-1}
+  .lb-team{font-size:28px}
+  .lb-rank{font-size:48px;width:64px}
+}
+@media (min-width:1400px){
+  .board-list{grid-template-columns:1fr 1fr;max-width:1280px}
+  .lb-team{font-size:32px}
+  .boardhead .gtitle{font-size:60px}
+}
+#boardApp .themes{max-width:720px;margin:8px auto 0}
