@@ -37,3 +37,40 @@ Tests and screenshots use dummy questions (`TEST 1`, `TEST 2`, …) via `&qtest=
 The generator has an **🧪 Open in test mode** button on each card (for the organizer only). It opens the dummy question and stores marks separately so it will not change the real card. Share, Copy, QR, and Share all still send the real link.
 
 Card themes include a tileable pixel-knit Ugly Sweater, photo backgrounds for Rudolph (glowing nose) and Griswold Vacation (a house covered in white lights), plus **Mean One** — original lime-fur and Santa-suit textures, without any character likeness.
+
+## Leaderboard (prototype, `leaderboard` branch)
+
+A live, event-scoped leaderboard ranks teams from the same year + family name (for example “2026 Penoyer Family Christmas Lights”). Each card quietly reports its progress; marking a square is never blocked if the database is down (reports queue and retry). The board shows team, goal, squares still needed, squares marked, and lock status. Team names are capped at 40 characters in the generator (shared `TEAM_MAX` in `board.js`, also the database limit) so they stay readable on the card header and the board. The year-and-family field stays at 60 characters (`EVENT_INPUT_MAX`); the full event string is capped at 120 (`EVENT_MAX`). Over-long names from an older or handmade link are truncated before a report is sent. It never shows another team’s card items or trivia questions. Test-mode cards go to a separate, clearly labeled test board (`leaderboard.html?event=…&test=1`).
+
+Ranking:
+1. Locked-in (finished) teams first, earliest lock-in time at the top.
+2. Then fewest squares still needed to complete the goal (the shortest remaining path, min over every way to satisfy it).
+3. Ties break by most squares marked, then by most recent progress, then by team name.
+4. A team with exactly one square left flashes “ONE AWAY!”
+
+Official certificate ties are still decided by the first certificate image posted in the group chat; the board is a live feed, not a replacement for that rule.
+
+### Backend: Supabase (recommended)
+
+The site is a static GitHub Pages app, so the backend has to work from the browser with a public client key and tight rules. **Supabase** (free tier) is the best fit:
+
+- A single SQL script (`board.sql`) is the entire backend: a private table, a public view, and RPC functions. It has been applied to the `ChristmasLightsBingoLeaderboard` project as migrations `leaderboard_v1`, `leaderboard_v1_security`, `leaderboard_v2`, `leaderboard_v2_security`, and `leaderboard_v3` (frozen locked rows) (project ref `kyzbktbicjmxcgkcdrvh`, region `us-west-2`).
+- The generator registers every card when the cards are created. A report is accepted only for a card already registered to that event. Each card gets a random 32-hex write token in its link (`&wt=`), independent of the tamper-evidence signature (`&s=`). The database stores only a SHA-256 hash of the token; the public `board` view never exposes the token or the hash. Test-mode links use a separate token so a test card cannot be flipped onto the live board.
+- The generator password is required only for registering cards, wiping an event, and wiping all events. It is checked in those RPCs (a salted bcrypt hash in the database, never the plaintext). A card status report (`report_card`) never takes the password — only that card’s write token. The generator UI also has a password gate, but a client-side gate alone is bypassable; the database is what actually enforces it.
+- Lock-in time is the device clock (so lock-in still works offline). The database stores times as UTC timestamps / epoch milliseconds, truncated to the second, and rejects null, zero, or nonsense lock times. Once a card is locked, its board row is frozen: a report cannot unlock it, change the lock time, or change the team name, goal, squares needed, or squares marked. Any such report gets HTTP 409 (`card is locked`), and the card's offline queue drops 4xx responses instead of retrying them, so nothing loops. An identical re-send of the locked state (for example a retry) is accepted as a no-op. Only the organizer reset can unlock a card.
+- The write token (`&wt=`) is only in the play link the generator hands out (Share, Copy, QR, Open). The view-only verification link (`&w=` / `&ws=`) never carries it.
+- The generator password is kept only in memory for the open page (never in sessionStorage or localStorage), so a reload asks for it again. If the generator cannot read how many cards an event already has, it stops with an error instead of registering (which would wipe the event) without the confirm prompt.
+- The leaderboard page loads immediately, then refreshes once a minute, plus a 🔄 Refresh button and a refresh when the tab comes back into view. It has no link to the generator; only the organizer needs that page. The board, certificate, share text, and generator all show times in 24-hour form, to the second.
+- The project URL and the **anon / publishable** key are public config, the same class of values as a Firebase API key, and are already in `board-config.js` (`provider: 'supabase'`). The **service_role** key is a secret and must never be pasted into the app, a commit, or chat.
+- If those public values are cleared, the app falls back to clearly labeled **demo mode** (a simulated board on the device, plus sample teams for the default event).
+
+Optional, later: under **Project Settings → API**, restrict the anon key to the preview (and, after a merge, official) GitHub Pages origins. You do not need to re-run `board.sql` unless you start a new project; if you do, paste the full current `board.sql` once.
+
+`tests/live-supabase.js` runs against the live project with test-mode cards only. It never calls `wipe_all` with the real password: it creates uniquely named probe events, removes only those with `wipe_event` at start, end, and on failure, and checks that every other row (including the official event) is unchanged.
+`tests/live-ui-probes.js` drives the live generator, a test-mode card (offline lock and sync, post-lock tamper gets 409), and the live leaderboard under the same rules.
+
+Local unit tests do not need the live project: `node tests/board.test.js` covers the squares-needed math, ranking, event scoping, test-mode isolation, write-key rules, and the offline queue. `node tests/board-mock.js` is a local HTTP stand-in of the same REST API. The Playwright e2e suite forces demo mode so it never writes to the live database.
+
+### Preview hosting
+
+The live site at https://jtpenoyer.github.io/christmas-lights-bingo/ stays on tagged **v1.0** (`main`, commit 75f9ffd) until this branch is deliberately merged. The preview repo at https://jtpenoyer.github.io/christmas-lights-bingo-preview/ serves this `leaderboard` branch live against the Supabase project (not demo mode).

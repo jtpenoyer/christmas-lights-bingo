@@ -5,8 +5,37 @@ process.on('exit',()=>{const out=results.join('\n')+'\n\nTOTAL '+results.length+
 const IOS_UA='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const AND_UA='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
 (async()=>{
+let VERIFY_URL_FOR_SHOT='';
+const runBoard=require('/workspace/christmas-bingo/tests/board.test.js');
+await runBoard((name,pass,err)=>ok('LB unit: '+name,pass,err));
+const createBoardMock=require('/workspace/christmas-bingo/tests/board-mock.js');
+const mock=await createBoardMock();
+const ev='2026 Penoyer Family Christmas Lights';
+const WT='0123456789abcdef0123456789abcdef', WT2='fedcba9876543210fedcba9876543210', WT3='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const payload={id:'MOCK1',team:'Mock Team',event:ev,goal:'line',needed:2,marked:6,locked:false,updatedMs:Date.now(),test:false};
+let mr=await fetch(mock.url+'/rest/v1/rpc/register_cards',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({p_payload:{event:ev,cards:[{id:'MOCK1',team:'Mock Team',goal:'line',needed:5,marked:0,wt:WT,wtTest:WT2}]},p_pw:'unused'})});
+ok('LB mock registers a card without using a report password',mr.status===200,'status '+mr.status);
+mr=await fetch(mock.url+'/rest/v1/rpc/report_card',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload,wt:WT})});
+ok('LB mock accepts a report from a registered card with only its write token',mr.status===204,'status '+mr.status);
+mr=await fetch(mock.url+'/rest/v1/rpc/report_card',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload:Object.assign({},payload,{team:'Stolen',updatedMs:payload.updatedMs+1000}),wt:WT3})});
+ok('LB mock rejects a write to someone else\'s card',mr.status===403,'status '+mr.status);
+const listed=await fetch(mock.url+'/rest/v1/board?event=eq.'+encodeURIComponent(ev)+'&test=eq.false').then(x=>x.json());
+ok('LB mock list keeps the original team and never returns a write key',Array.isArray(listed)&&listed.length===1&&listed[0].team==='Mock Team'&&listed[0].marked===6&&!('wk' in listed[0])&&!('wt' in listed[0])&&JSON.stringify(listed).indexOf(WT)<0,JSON.stringify(listed));
+const testListed=await fetch(mock.url+'/rest/v1/board?event=eq.'+encodeURIComponent(ev)+'&test=eq.true').then(x=>x.json());
+ok('LB mock test board has the registered stub, not the live marks',Array.isArray(testListed)&&testListed.length===1&&testListed[0].team==='Mock Team'&&testListed[0].marked===0,'n='+(testListed&&testListed.length)+' '+JSON.stringify(testListed));
+mr=await fetch(mock.url+'/rest/v1/rpc/report_card',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload:{id:'GHOST',team:'Nope',event:ev,goal:'line',needed:1,marked:1,locked:false,updatedMs:Date.now(),test:false},wt:WT3})});
+ok('LB mock rejects a report from an unregistered card',mr.status===403,'status '+mr.status);
+await mock.close();
 const b=await chromium.launch();
+// Force demo mode in e2e so a built site with live Supabase config never
+// writes to the real project during automated tests.
+const forceDemo=()=>{let cfg;Object.defineProperty(window,'BOARD_CONFIG',{configurable:true,enumerable:true,get(){return cfg},set(v){cfg=Object.assign({},v||{},{provider:'demo',supabaseUrl:'',supabaseAnonKey:'',mockUrl:''})}})};
+const AUTO_UNLOCK=pw=>{const tryUnlock=()=>{const g=document.getElementById('genGate'),i=document.getElementById('gPw'),bt=document.getElementById('gPwGo');if(g&&g.classList.contains('on')&&i&&bt&&!window.__autoUnlocking){window.__autoUnlocking=1;i.value=pw;bt.click();setTimeout(()=>{window.__autoUnlocking=0},300)}};document.addEventListener('DOMContentLoaded',()=>{tryUnlock();new MutationObserver(tryUnlock).observe(document.body,{attributes:true,subtree:true,attributeFilter:['class']})})};
 const mk=async(w,h,opt={})=>{const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:2,isMobile:true,hasTouch:true,userAgent:opt.ua});
+ await ctx.addInitScript(forceDemo);
+ // The app keeps the generator password only in memory now, so each fresh page load
+ // auto-unlocks the gate through the real UI (demo mode accepts any non-empty value).
+ if(!opt.keepGate)await ctx.addInitScript(AUTO_UNLOCK,'demo');
  if(opt.stubShare)await ctx.addInitScript(()=>{window.__shareCalls=[];window.__clipWrites=[];navigator.share=async d=>{window.__shareCalls.push({text:d.text||'',title:d.title||'',files:d.files?d.files.length:0})};navigator.canShare=()=>true;if(!navigator.clipboard)navigator.clipboard={};navigator.clipboard.write=async items=>{const types=[];for(const it of items||[]){if(it&&it.types)types.push(...[...it.types]);else if(it&&it.type)types.push(it.type)}window.__clipWrites.push(types);return}});
  if(opt.noShare)await ctx.addInitScript(()=>{try{delete Navigator.prototype.share;delete Navigator.prototype.canShare}catch(e){}navigator.share=undefined;navigator.canShare=undefined;window.__noNav=1});
  const p=await ctx.newPage();p.on('pageerror',e=>results.push('FAIL pageerror '+e.message));p.on('dialog',d=>d.accept());return {ctx,p}};
@@ -22,11 +51,42 @@ async function waitQuiz(p){await p.waitForSelector('#quizBox',{timeout:8000});ok
 async function answerQ(p,which){await waitQuiz(p);if(which==='correct')await p.locator('.qopt[data-ok="1"]').tap({force:true});else await p.locator('.qopt[data-ok="0"]:not(.elim)').first().tap({force:true})}
 async function confirmLock(p){const y=p.locator('.modal [data-act=yes]');await y.waitFor({state:'attached',timeout:5000});await y.tap({force:true})}
 async function completeCorners(p){for(const i of [0,4,20,24]){await p.locator(`#grid .cell[data-i="${i}"]`).tap({force:true});await p.waitForTimeout(450)}}
-async function cornersLink(p,id){if(!(await p.evaluate(()=>!!(window.__bingo&&window.__bingo.cardFrag)).catch(()=>false)))await p.goto(BASE);await p.waitForFunction(()=>window.__bingo&&window.__bingo.cardFrag);return qt(BASE+'#'+await p.evaluate(id=>window.__bingo.cardFrag({id:id,event:'Christmas Lights Bingo 2026',team:'Trivia Team',goal:'corners',theme:'sweater',free:true,items:window.__bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now(),q:0}),id))}
+async function cornersLink(p,id){
+  if(!(await p.evaluate(()=>!!(window.__bingo&&window.__bingo.cardFrag)).catch(()=>false)))await p.goto(BASE);
+  await p.waitForFunction(()=>window.__bingo&&window.__bingo.cardFrag);
+  const frag=await p.evaluate(async id=>{
+    const B=window.BingoBoard, bingo=window.__bingo;
+    const wt=B.mintWriteToken(), wtTest=B.mintWriteToken();
+    const ev='Christmas Lights Bingo 2026';
+    const marks=Array(25).fill(false);marks[12]=true;
+    await B.postRegister({event:ev,cards:[{id,team:'Trivia Team',goal:'corners',theme:'sweater',needed:B.squaresNeeded('corners',marks),marked:B.markedCount(marks),wt,wtTest}]});
+    return bingo.cardFrag({id,event:ev,team:'Trivia Team',goal:'corners',theme:'sweater',free:true,items:bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now(),q:0,wt:wtTest},wtTest);
+  },id);
+  return qt(BASE+'#'+frag);
+}
+async function unlockGen(p){
+  if(!(await p.locator('#gPw').isVisible().catch(()=>false)))return;
+  await p.fill('#gPw', process.env.BINGO_ADMIN_PW||'demo');
+  await p.locator('#gPwGo').click();
+  await p.waitForTimeout(500);
+}
+async function acceptErase(p){
+  const yes=p.locator('#gEraseYes');
+  try{await yes.waitFor({state:'visible',timeout:2000});await yes.click();await p.waitForTimeout(600)}catch(e){}
+}
 // ================= Generator =================
-let {ctx,p}=await mk(390,844);
+let {ctx,p}=await mk(390,844,{keepGate:true});
 await p.goto(BASE);await p.waitForTimeout(500);
-ok('P1 generator default link address is the GitHub Pages URL',(await p.inputValue('#gBase'))==='https://jtpenoyer.github.io/christmas-lights-bingo/');
+ok('generator shows a password gate before the form',await p.locator('#gPw').isVisible());
+await p.screenshot({path:SS+'44-generator-password-gate.png'});
+await unlockGen(p);
+ok('unlocking the gate reveals the generator form',await p.locator('#gGen').isVisible());
+ok('generator password is not written to sessionStorage or localStorage',await p.evaluate(()=>{const dump=s=>{let o='';for(let i=0;i<s.length;i++)o+=s.key(i)+'='+s.getItem(s.key(i))+'\n';return o};return sessionStorage.getItem('xlb:genPw')==null&&!/=demo\n/.test(dump(sessionStorage))&&!/=demo\n/.test(dump(localStorage))}));
+await p.reload();await p.waitForTimeout(500);
+ok('after a reload the generator asks for the password again (memory only)',await p.locator('#gPw').isVisible()&&!(await p.locator('#gGen').isVisible()));
+await unlockGen(p);
+await ctx.addInitScript(AUTO_UNLOCK,'demo'); // later reloads in this context re-unlock through the UI
+ok('P1 generator default link address is this hosted page',/^https?:\/\/localhost:8765\//.test(await p.inputValue('#gBase')),await p.inputValue('#gBase'));
 ok('F7 no QR/length warning with default list',await p.locator('#gItemWarn').isHidden());
 ok('theme picker includes Mean One plus the original character themes',await p.evaluate(()=>{const t=[...document.querySelectorAll('#gTheme option')].map(o=>o.textContent+' '+o.value);return t.some(x=>/Mean One/.test(x)&&/meanone/.test(x))&&t.some(x=>/Ugly Sweater/.test(x))&&t.some(x=>/Rudolph/.test(x))&&t.some(x=>/Griswold Vacation/.test(x))}));
 ok('generator year/family field defaults to 2026 Penoyer Family',(await p.inputValue('#gEvent'))==='2026 Penoyer Family');
@@ -36,9 +96,13 @@ await p.fill('#gTeams','The Penoyers\nSleigh Riders\nJingle Jammers\nTeam Griswo
 await p.selectOption('#gGoal','two');await p.fill('#gCode','rudolph42');
 await p.tap('#gGen');await p.waitForTimeout(600);
 await p.evaluate(()=>{window.__copied=[];navigator.clipboard.writeText=async t=>{window.__copied.push(t)}});await p.locator('[data-gact=copy]').first().tap();await p.waitForTimeout(200);
-ok('P1 copied card link points at GitHub Pages',(await p.evaluate(()=>window.__copied[0]||'')).startsWith('https://jtpenoyer.github.io/christmas-lights-bingo/#c='));
+ok('P1 copied card link points at this hosted page',(await p.evaluate(()=>window.__copied[0]||'')).startsWith('http://localhost:8765/index.html#c=')&&/&wt=[0-9a-f]{32}/.test(await p.evaluate(()=>window.__copied[0]||'')),await p.evaluate(()=>window.__copied[0]||''));
 ok('TM copied link is not a test-mode link',!(await p.evaluate(()=>window.__copied[0]||'')).includes('qtest'));
 ok('generator makes 4 cards',await p.locator('.cardrow').count()===4);
+await p.tap('#gGen');await p.waitForTimeout(500);
+ok('regenerate confirm lists the event and the existing card count',await p.locator('#gEraseMsg').isVisible()&&/This will erase 4 existing cards and leaderboard progress for 2026 Penoyer Family Christmas Lights/.test(await p.locator('#gEraseMsg').innerText()),await p.locator('#gEraseMsg').innerText().catch(()=>''));
+await p.screenshot({path:SS+'45-regenerate-confirm.png'});
+await p.locator('#gEraseYes').click();await p.waitForTimeout(700);
 ok('F7 no per-card QR warnings for default list',await p.locator('.cardrow .qrwarn').count()===0);
 await p.screenshot({path:SS+'02-generator-cards.png'});
 const G=await p.evaluate(()=>JSON.parse(localStorage.getItem('xlb:gen')));
@@ -48,7 +112,7 @@ ok('F1 organizer code stored only as hash in cards',G.cards.every(c=>c.oh&&c.oh.
 const rawLS=await p.evaluate(()=>localStorage.getItem('xlb:gen'));
 ok('C1 generator storage has no plaintext organizer code',!/rudolph42/i.test(rawLS)&&!('code' in JSON.parse(rawLS))&&!!JSON.parse(rawLS).codeKey);
 ok('C1 code field cleared and shows "code set"',(await p.inputValue('#gCode'))===''&&/Code is set/.test(await p.locator('#gCodeState').textContent()));
-await p.reload();await p.waitForTimeout(400);await p.tap('#gGen');await p.waitForTimeout(500);
+await p.reload();await p.waitForTimeout(400);await p.tap('#gGen');await acceptErase(p);await p.waitForTimeout(400);
 const regen=await p.evaluate(()=>JSON.parse(localStorage.getItem('xlb:gen')).cards.map(c=>[c.id,c.oh]));
 const regenOk=await p.evaluate(r=>r.every(([id,oh])=>oh===window.__bingo.orgHash(id,'rudolph42')),regen);
 ok('C1 after reload, new cards still get a valid organizer fingerprint without re-entering the code',regenOk);
@@ -57,7 +121,7 @@ await p.evaluate(()=>{const g=JSON.parse(localStorage.getItem('xlb:gen'));g.code
 const mig=await p.evaluate(()=>localStorage.getItem('xlb:gen'));ok('C1 legacy plaintext code is migrated to hash on open',!/OldPlainCode/.test(mig)&&!!JSON.parse(mig).codeKey);
 await p.evaluate(g=>localStorage.setItem('xlb:gen',g),rawLS);await p.reload();await p.waitForTimeout(300);
 const links=(await p.evaluate(()=>{const G=JSON.parse(localStorage.getItem('xlb:gen'));return G.cards.map(c=>location.href.split('#')[0]+'#'+window.__bingo.cardFrag(c))})).map(qt);
-ok('card links are signed (&s=)',links.every(l=>/&s=[0-9a-f]{16}/.test(l)),'length '+links[0].length);
+ok('card links are signed (&s=) and carry a write token not derived in the test from &s=',links.every(l=>/&s=[0-9a-f]{16}/.test(l)&&/&wt=[0-9a-f]{32}/.test(l)&& (l.match(/&s=([0-9a-f]{16})/)||[])[1]!==(l.match(/&wt=([0-9a-f]{32})/)||[])[1] ),'length '+(links[0]||'').length+' '+ (links[0]||'').slice(-80));
 const qCount=await p.evaluate(()=>window.__bingo.qCount());
 ok('T trivia bank has at least 80 questions',qCount>=80,String(qCount));
 ok('T each card in the batch has a unique first-question start index',new Set(G.cards.map(c=>c.q)).size===G.cards.length);
@@ -120,7 +184,7 @@ await p.fill('#gItems',custom);await p.waitForTimeout(200);
 const warnTxt=await p.locator('#gItemWarn').textContent();
 ok('F7 generator warns when custom list makes link too long for QR',await p.locator('#gItemWarn').isVisible()&&/QR/.test(warnTxt),warnTxt.slice(0,140));
 ok('F7 generator warns about long item labels',/long/.test(warnTxt));
-await p.tap('#gGen');await p.waitForTimeout(600);
+await p.tap('#gGen');await acceptErase(p);await p.waitForTimeout(400);
 const rowWarn=await p.locator('.cardrow .qrwarn').count();ok('F7 every long-link card row shows QR warning',rowWarn===4,rowWarn+' rows warned');
 ok('F7 summary QR warning shown',await p.locator('#qrWarnAll').isVisible());
 await p.locator('#gItemWarn').scrollIntoViewIfNeeded();await p.screenshot({path:SS+'16-generator-qr-length-warning.png'});
@@ -203,6 +267,7 @@ const shortT=await p.evaluate(()=>window.__bingo.fmtShortTime(new Date(window.__
 const expectedShare=await p.evaluate(()=>window.__bingo.certText());
 ok('F2 send-to-group share is only the test-mode announcement',npText===expectedShare&&npText.startsWith('🧪 TEST 🎄 ')&&npText.includes(shortT)&&!npText.includes(st.local)&&!npText.includes(st.iso)&&!/Card ID:|View card:|&w=|Squares marked:|Event:|group chat|official result|ISO:/.test(npText),npText);
 ok('F2 announcement uses a short local time with seconds and no date or zone',npText.includes(shortT)&&!/\b(?:MST|MDT|UTC|GMT)\b/.test(npText)&&!/\b20\d{2}\b/.test(npText),npText+' | short='+shortT);
+ok('F2 short time is 24-hour HH:MM:SS with no AM/PM',/^\d{2}:\d{2}:\d{2}$/.test(shortT)&&!/AM|PM/.test(shortT),shortT);
 ok('F2 send-to-group share attaches the certificate image',npFiles===1,'files '+npFiles);
 await p.locator('.modal [data-act=close]').tap();
 await p.waitForTimeout(500);await cell(20).tap();ok('locked card ignores taps',!(await marked(20)));
@@ -223,6 +288,8 @@ const bottomActs=await p.evaluate(()=>[...document.querySelectorAll('.modal .row
 ok('certificate bottom has exactly Copy Image and Close',bottomActs.length===2&&bottomActs[0].startsWith('copyimg')&&/Copy Image/.test(bottomActs[0])&&bottomActs[1].startsWith('close'),JSON.stringify(bottomActs));
 ok('old Text to group, Share image, Save image and Copy buttons are gone',await p.locator('.modal [data-act=text], .modal [data-act=img], .modal [data-act=dl], .modal [data-act=copy]').count()===0);
 const vurl=await p.evaluate(()=>window.__bingo.verifyUrl());ok('verification URL is still signed (&ws=) even though it is not in the share text',/&w=/.test(vurl)&&/&ws=[0-9a-f]{16}$/.test(vurl)&&!/View card:|&w=/.test(npText),vurl.slice(-60));
+ok('verification URL never carries the write token (&wt=)',!/[&#]wt=/.test(vurl)&&/[0-9a-f]{32}/.test(await p.evaluate(()=>window.__bingo.boardWriteKey()))&&vurl.indexOf(await p.evaluate(()=>window.__bingo.boardWriteKey()))<0,vurl.slice(-80));
+VERIFY_URL_FOR_SHOT=vurl;
 await p.locator('#btnCopyImg').tap({force:true});await p.waitForFunction(()=>(window.__clipWrites||[]).length>=1,null,{timeout:8000}).catch(()=>{});
 const clip=await p.evaluate(()=>window.__clipWrites||[]);ok('Copy Image writes image/png to the clipboard',clip.some(t=>(t||[]).includes('image/png')),JSON.stringify(clip));
 const pngB64=await p.evaluate(()=>window.__bingo.certCanvas().toDataURL('image/png').split(',')[1]);
@@ -528,6 +595,195 @@ ok('certificate screenshot is in test mode',await p.locator('.testbadge').isVisi
 ok('fresh certificate + send prompt still fits without scrolling',await p.evaluate(()=>{const b=document.querySelector('.modal .box');return !!b&&b.scrollHeight<=b.clientHeight+1}));
 await p.screenshot({path:SS+'40-certificate-test-mode.png'});
 await ctx.close();
+
+// ================= live leaderboard =================
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(400);
+ok('generator has a Leaderboard button',await p.locator('#gBoard').count()===1&&/Leaderboard/.test(await p.locator('#gBoard').textContent()));
+const genHref=await p.evaluate(()=>{const ev=window.__bingo.familyEvent(document.querySelector('#gEvent').value);return window.BingoBoard.boardUrl(ev,false)});
+ok('generator leaderboard URL is scoped to the event and is not a test board',/leaderboard\.html/.test(genHref)&&/event=/.test(genHref)&&!/test=1/.test(genHref),genHref);
+
+await p.goto(qt(links[0]));await p.waitForTimeout(600);await dismissHelp(p);
+const footer=await p.evaluate(()=>[...document.querySelectorAll('#cFooter .btn')].filter(b=>!b.classList.contains('hidden')).map(b=>b.id+' '+(b.textContent||'').replace(/\s+/g,' ').trim()));
+ok('card footer order is Leaderboard, Theme, Help',footer.length>=3&&footer[0].startsWith('btnBoard')&&/Leaderboard/.test(footer[0])&&footer[1].startsWith('btnMenu')&&footer[2].startsWith('btnHelp'),JSON.stringify(footer));
+await p.screenshot({path:SS+'43-card-leaderboard-link.png'});
+
+// offline queue: a closed mock URL must not block marking
+await p.evaluate(()=>{window.BOARD_CONFIG.provider='mock';window.BOARD_CONFIG.mockUrl='http://127.0.0.1:1';window.BingoBoard.writeQueue([])});
+const beforeMarks=await p.evaluate(()=>window.__bingo.state.marks.filter(Boolean).length);
+await p.locator('#grid .cell[data-i="0"]').tap({force:true});await p.waitForTimeout(300);
+const afterMarks=await p.evaluate(()=>window.__bingo.state.marks.filter(Boolean).length);
+const qn=await p.evaluate(()=>window.BingoBoard.readQueue().length);
+ok('marking a square still works when the database is unreachable',afterMarks===beforeMarks+1,'before '+beforeMarks+' after '+afterMarks);
+ok('offline queue holds the report when the database is unreachable',qn>=1,'queue '+qn);
+await ctx.close();
+
+({ctx,p}=await mk(390,844));
+const evQ=encodeURIComponent('2026 Penoyer Family Christmas Lights');
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ);await p.waitForTimeout(700);
+ok('live event board shows a demo-mode banner',/DEMO MODE/.test(await p.locator('#lbFlags').innerText()));
+ok('live event board is not labeled as the test board',!/TEST BOARD/.test(await p.locator('#lbFlags').innerText()));
+const liveTeams=await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent));
+ok('live event board shows demo teams and no test-only teams',liveTeams.includes('Demo Dasher')&&!liveTeams.some(t=>/🧪/.test(t)),JSON.stringify(liveTeams));
+ok('locked demo teams are listed first',await p.evaluate(()=>{const rows=[...document.querySelectorAll('.lb-row')];return rows.length>=2&&rows[0].classList.contains('locked')&&rows[1].classList.contains('locked')&&+rows[0].dataset.rank===1}));
+ok('one-away teams flash a one away state',await p.locator('.lb-row.oneaway').count()>=1&&/ONE AWAY/.test(await p.locator('.lb-row.oneaway').first().innerText()));
+ok('board rows show team, goal, squares needed and squares marked, but not card items or trivia',await p.evaluate(()=>{
+  const t=document.body.innerText;
+  return /Demo Dasher/.test(t)&&/Single Line|Four Corners|Plus Sign/.test(t)&&/square/.test(t)&&!/Baby Yoda|Giant Santa|TEST 1:/.test(t);
+}));
+await p.screenshot({path:SS+'41-leaderboard-phone.png'});
+await ctx.close();
+
+({ctx,p}=await mk(1280,800,{ua:'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'}));
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ);await p.waitForTimeout(700);
+await p.screenshot({path:SS+'42-leaderboard-laptop.png'});
+ok('laptop leaderboard is populated',await p.locator('.lb-row').count()>=4);
+await ctx.close();
+
+({ctx,p}=await mk(390,844));
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ+'&test=1');await p.waitForTimeout(700);
+ok('test board is clearly labeled and does not show live demo teams',/TEST BOARD/.test(await p.locator('#lbFlags').innerText())&&!((await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent))).includes('Demo Dasher')));
+const testTeams=await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent));
+ok('test board lists only test-tagged demo teams',testTeams.length>=1&&testTeams.every(t=>/🧪/.test(t)),JSON.stringify(testTeams));
+ok('test board lock times are 24-hour with a zone and no AM/PM',await p.evaluate(()=>{const t=document.body.innerText;const m=t.match(/Locked in at ([^\n]+)/);return !!(m&&/^\d{2}:\d{2}:\d{2}\s+\S/.test(m[1].trim())&&!/AM|PM/.test(m[1]))}),await p.locator('.lb-row.locked').first().innerText());
+await p.screenshot({path:SS+'46-leaderboard-24h-times.png'});
+await ctx.close();
+
+// leaderboard: no generator link, manual refresh, 60-second poll
+({ctx,p}=await mk(390,844));
+await ctx.addInitScript(()=>{window.__intervals=[];const si=window.setInterval;window.setInterval=function(fn,ms){window.__intervals.push(ms);return si.apply(this,arguments)}});
+await p.goto('http://localhost:8765/leaderboard.html?event='+evQ);await p.waitForTimeout(700);
+ok('leaderboard has no link or button to the generator/setup page',await p.evaluate(()=>!document.querySelector('#lbHome')&&![...document.querySelectorAll('a[href]')].some(a=>/index\.html|^\.?\/?$/.test(a.getAttribute('href')))&&!/Card generator|Generator|Setup/i.test(document.querySelector('.board-actions').innerText)),await p.locator('.board-actions').innerText());
+ok('leaderboard polls every 60 seconds (no 2.5-second timer)',await p.evaluate(()=>window.BingoBoard.POLL_MS===60000&&window.__intervals.includes(60000)&&!window.__intervals.includes(2500)),JSON.stringify(await p.evaluate(()=>window.__intervals)));
+ok('leaderboard loaded immediately on open',await p.locator('.lb-row').count()>=4);
+ok('leaderboard footer says it refreshes once a minute',/refresh once a minute/i.test(await p.locator('.board-foot').innerText()),await p.locator('.board-foot').innerText());
+const stampBefore=await p.locator('#lbUpdated').innerText();
+await p.waitForTimeout(1100);
+await p.locator('#lbRefresh').tap();await p.waitForTimeout(400);
+ok('Refresh button reloads the board right away',/last updated \d{2}:\d{2}:\d{2}/.test(await p.locator('#lbUpdated').innerText())&&(await p.locator('#lbUpdated').innerText())!==stampBefore,stampBefore+' -> '+await p.locator('#lbUpdated').innerText());
+await p.screenshot({path:SS+'47-leaderboard-no-generator-link.png'});
+await ctx.close();
+
+// verification view opened from a token-free verify link
+if(VERIFY_URL_FOR_SHOT){
+  ({ctx,p}=await mk(390,844));
+  const vu=qt(VERIFY_URL_FOR_SHOT.replace(/^https?:\/\/[^/]+\/[^#]*/,BASE));
+  await p.goto(vu);await p.waitForTimeout(900);await dismissHelp(p);
+  const vstate=await p.evaluate(()=>({wk:window.__bingo.boardWriteKey(),cert:!!document.querySelector('.modal .cert'),hash:location.hash}));
+  if(!vstate.cert){try{await p.locator('#btnCert').tap({force:true});await p.waitForTimeout(400)}catch(e){}}
+  ok('verify link opens a read-only certificate view with no write token',!vstate.wk&&!/[&#]wt=/.test(vstate.hash)&&await p.locator('.modal .cert').count()===1,JSON.stringify({wk:vstate.wk,cert:vstate.cert}));
+  ok('verify view has no Copy Image (view-only) and no tamper banner',await p.locator('#btnCopyImg').count()===0&&await p.locator('.tamperwarn').count()===0);
+  await p.screenshot({path:SS+'48-verify-view-no-write-token.png'});
+  await ctx.close();
+}else ok('verify URL was captured for the verify-view check',false);
+
+// generator fails closed when it cannot count existing cards
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(500);
+await p.fill('#gTeams','Fail Closed A\nFail Closed B');await p.tap('#gGen');await acceptErase(p);await p.waitForTimeout(600);
+const fcBefore=await p.evaluate(()=>JSON.parse(localStorage.getItem('xlb:gen')).cards.map(c=>c.id).join(','));
+for(const mode of ['throw','error500']){
+  await p.evaluate(mode=>{const B=window.BingoBoard;window.__regCalls=0;window.__origCount=window.__origCount||B.eventCardCount;window.__origReg=window.__origReg||B.postRegister;
+    B.eventCardCount=mode==='throw'?(()=>Promise.reject(new Error('network down'))):(()=>Promise.resolve({ok:false,status:500,error:'boom'}));
+    B.postRegister=function(){window.__regCalls++;return window.__origReg.apply(this,arguments)}},mode);
+  await p.tap('#gGen');await p.waitForTimeout(600);
+  const fc=await p.evaluate(()=>({reg:window.__regCalls,confirm:!!document.querySelector('#gEraseYes'),err:(document.querySelector('#gGenErr')||{}).innerText||'',vis:!document.querySelector('#gGenErr').classList.contains('hidden'),ids:JSON.parse(localStorage.getItem('xlb:gen')).cards.map(c=>c.id).join(',')}));
+  ok('generator fails closed when the card count '+(mode==='throw'?'throws':'returns HTTP 500')+': no register, no wipe, clear error',fc.reg===0&&!fc.confirm&&fc.vis&&/no cards were generated and nothing was erased/.test(fc.err)&&fc.ids===fcBefore,JSON.stringify(fc));
+  if(mode==='throw')await p.screenshot({path:SS+'49-generator-count-failed.png'});
+}
+await p.evaluate(()=>{const B=window.BingoBoard;B.eventCardCount=window.__origCount;B.postRegister=window.__origReg});
+await p.tap('#gGen');
+ok('after the count works again, regenerating asks to confirm before erasing',await p.locator('#gEraseYes').isVisible().catch(()=>false)||await (async()=>{try{await p.locator('#gEraseYes').waitFor({state:'visible',timeout:2000});return true}catch(e){return false}})());
+await p.locator('.modal [data-act=no]').click().catch(()=>{});
+await ctx.close();
+
+
+({ctx,p}=await mk(390,844));
+await p.goto('http://localhost:8765/leaderboard.html?event='+encodeURIComponent('2026 Other Family Christmas Lights'));await p.waitForTimeout(700);
+const otherTeams=await p.evaluate(()=>[...document.querySelectorAll('.lb-team')].map(el=>el.textContent));
+ok('a different event board does not show the Penoyer demo roster',!otherTeams.includes('Demo Dasher')&&!otherTeams.includes('Demo Dancer'),JSON.stringify(otherTeams));
+// Demo mode seeds whatever event is opened. That's OK as long as Penoyer teams are not mixed in from the other event key.
+const otherEventLabel=await p.locator('#lbEvent').textContent();
+ok('other event board is labeled with that event name',/2026 Other Family Christmas Lights/.test(otherEventLabel),otherEventLabel);
+await ctx.close();
+
+// failed-trivia swap must keep the original write key so later reports are not rejected
+({ctx,p}=await mk(390,844));
+const wkSwapUrl=await cornersLink(p,'SWAPWK');
+await p.goto(wkSwapUrl);await p.waitForTimeout(600);await dismissHelp(p);
+const wkBefore=await p.evaluate(()=>window.__bingo.boardWriteKey());
+ok('test card stashes a 32-hex write token on open, independent of &s=',/^[0-9a-f]{32}$/.test(wkBefore),wkBefore);
+await completeCorners(p);
+await confirmLock(p);await answerQ(p,'wrong');
+await p.waitForTimeout(2200);
+const afterWkSwap=await p.evaluate(()=>{
+  const marks=window.__bingo.state.marks, needed=window.__bingo.squaresNeeded('corners',marks);
+  const wk=window.__bingo.boardWriteKey();
+  const ev=window.__bingo.card.event, id=window.__bingo.card.id;
+  return {needed, locked:!!window.__bingo.state.locked, wk, ev, id, marked:marks.filter(Boolean).length};
+});
+ok('write key is unchanged after a failed-trivia swap',afterWkSwap.wk===wkBefore,'before '+wkBefore+' after '+afterWkSwap.wk);
+ok('swap unmarks a square so the card is no longer a completed goal',afterWkSwap.needed>=1&&!afterWkSwap.locked,'needed '+afterWkSwap.needed);
+const demoRow=await p.evaluate(async ev=>{
+  const rows=await window.BingoBoard.listBoard(ev,true);
+  return rows.find(r=>r.team==='Trivia Team')||rows[0]||null;
+},afterWkSwap.ev);
+ok('demo/offline board still accepts the post-swap report with the original write key',!!demoRow&&demoRow.needed>=1&&!demoRow.locked,JSON.stringify(demoRow&&{needed:demoRow.needed,locked:demoRow.locked,marked:demoRow.marked,id:demoRow.id||demoRow.card_id}));
+await ctx.close();
+
+// ================= team name limits =================
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(400);
+ok('TEAM_MAX is 40 and EVENT_MAX is 120 on the page',await p.evaluate(()=>window.BingoBoard.TEAM_MAX===40&&window.BingoBoard.EVENT_MAX===120&&window.BingoBoard.EVENT_INPUT_MAX===60));
+ok('event input maxlength matches EVENT_INPUT_MAX',await p.evaluate(()=>+document.querySelector('#gEvent').getAttribute('maxlength')===window.BingoBoard.EVENT_INPUT_MAX));
+const longName='A'.repeat(41);
+await p.fill('#gTeams','Short Name\n'+longName+'\nThe Other Team');
+await p.waitForTimeout(200);
+const teamWarn=await p.locator('#gTeamWarn').innerText();
+ok('generator lists over-long team names in an inline warning',await p.locator('#gTeamWarn').isVisible()&&teamWarn.includes(longName)&&/41/.test(teamWarn),teamWarn.slice(0,180));
+ok('Generate is disabled while a team name is too long',await p.evaluate(()=>document.querySelector('#gGen').disabled));
+ok('Preview is disabled while a team name is too long',await p.evaluate(()=>document.querySelector('#gPreview').disabled));
+const cardsBefore=await p.evaluate(()=>{try{return (JSON.parse(localStorage.getItem('xlb:gen')||'{}').cards||[]).length}catch(e){return 0}});
+await p.evaluate(()=>window.__bingo.generate());
+const cardsAfterFail=await p.evaluate(()=>{try{return (JSON.parse(localStorage.getItem('xlb:gen')||'{}').cards||[]).length}catch(e){return 0}});
+ok('Generate does not create cards while names are too long',cardsAfterFail===cardsBefore&&await p.evaluate(()=>window.__bingo.checkTeams()===false),'before '+cardsBefore+' after '+cardsAfterFail);
+await p.locator('#gTeamTrim').scrollIntoViewIfNeeded();
+await p.evaluate(()=>document.querySelector('#gTeamTrim').click());
+await p.waitForTimeout(300);
+const trimmed=await p.evaluate(()=>window.__bingo.teamLines(document.querySelector('#gTeams').value));
+ok('Trim shortens over-long names to TEAM_MAX without touching short ones',trimmed.length===3&&trimmed[0]==='Short Name'&&trimmed[1]==='A'.repeat(40)&&trimmed[2]==='The Other Team',JSON.stringify(trimmed));
+ok('team warning is gone and Generate is enabled after trim',await p.locator('#gTeamWarn').isHidden()&&!(await p.evaluate(()=>document.querySelector('#gGen').disabled)));
+// emoji: 41 santas should warn, trim to 40 whole emoji
+await p.evaluate(()=>{document.querySelector('#gTeams').value='🎅'.repeat(41);document.querySelector('#gTeams').dispatchEvent(new Event('input',{bubbles:true}))});
+await p.waitForTimeout(150);
+ok('generator warns when an emoji name is over TEAM_MAX code points',await p.locator('#gTeamWarn').isVisible());
+await p.locator('#gTeamTrim').scrollIntoViewIfNeeded();
+await p.evaluate(()=>document.querySelector('#gTeamTrim').click());
+await p.waitForTimeout(150);
+ok('trim keeps 40 whole santa emoji (no split surrogate)',await p.evaluate(()=>{const n=window.__bingo.teamLines(document.querySelector('#gTeams').value)[0];return n==='🎅'.repeat(40)&&window.BingoBoard.codePointCount(n)===40}));
+await ctx.close();
+
+const forty='WwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWwWw';
+const headerVps=[['iphone-portrait',390,844],['iphone-landscape',844,390],['iphone-landscape-with-bars',844,344],['android-small-portrait',360,740],['android-small-landscape',740,360],['landscape-with-bars',740,300],['iphone-se-landscape',667,330],['ipad-portrait',820,1180],['ipad-landscape',1180,820],['iphone-se',375,667]];
+({ctx,p}=await mk(390,844));
+await p.goto(BASE);await p.waitForTimeout(300);
+const fortyFrag=await p.evaluate(team=>window.__bingo.cardFrag({id:'FORTY',event:'2026 Penoyer Family Christmas Lights',team,goal:'line',theme:'sweater',free:true,items:window.__bingo.DEFAULT_ITEMS.slice(0,24),ct:Date.now(),q:0}),forty);
+await ctx.close();
+for(const [n,w,h] of headerVps){
+  ({ctx,p}=await mk(w,h));
+  await p.goto(BASE+'#'+fortyFrag);await p.waitForTimeout(500);await dismissHelp(p);
+  const fit=await p.evaluate(()=>{
+    const t=document.querySelector('#cTeam'), side=t&&t.closest('.side');
+    if(!t||!side)return {ok:false,reason:'missing'};
+    const tr=t.getBoundingClientRect(), sr=side.getBoundingClientRect(), de=document.documentElement;
+    const fs=parseFloat(getComputedStyle(t).fontSize)||0;
+    const overflow=tr.right>sr.right+1.5||tr.left<sr.left-1.5||tr.bottom>innerHeight+1||tr.top< -1;
+    const pageScroll=de.scrollHeight>innerHeight+1||de.scrollWidth>innerWidth+1;
+    return {ok:!overflow&&!pageScroll&&fs>=11&&t.textContent.length===40,fs,overflow,pageScroll,textLen:t.textContent.length,ellipsis:getComputedStyle(t).textOverflow==='ellipsis'};
+  });
+  ok('40-char team header fits '+n+' '+w+'x'+h,!!fit.ok,JSON.stringify(fit));
+  await ctx.close();
+}
 
 await b.close();
 })();

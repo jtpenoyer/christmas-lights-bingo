@@ -18,6 +18,10 @@ let css=r('app.css')
  .split('__IMG_VACATION__').join(dataUri(d+'/themes/vacation-house.webp'))
  .split('__IMG_MEANONE__').join(dataUri(d+'/themes/meanone-fur-suit.webp'));
 if(/__IMG_/.test(css))throw new Error('Unreplaced theme image placeholder in CSS');
-let h=r('index.src.html');h=h.replace('/*CSS*/',()=>css).replace('/*QR*/',()=>r('qr.js')).replace('/*APP*/',()=>app);
+const config=r('board-config.js'), board=r('board.js'), boardCss=r('board.css');
+let h=r('index.src.html');h=h.replace('/*CSS*/',()=>css).replace('/*QR*/',()=>r('qr.js')).replace('/*CONFIG*/',()=>config).replace('/*BOARD*/',()=>board).replace('/*APP*/',()=>app);
 fs.writeFileSync(d+'/index.html',h);
-console.log('index.html',h.length,'bytes, questions',bank.length);
+let lb=r('leaderboard.src.html');
+lb=lb.replace('/*CSS*/',()=>css).replace('/*BOARDCSS*/',()=>boardCss).replace('/*CONFIG*/',()=>config).replace('/*BOARD*/',()=>board);
+fs.writeFileSync(d+'/leaderboard.html',lb);
+console.log('index.html',h.length,'bytes, leaderboard.html',lb.length,'bytes, questions',bank.length);
