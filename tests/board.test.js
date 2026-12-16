@@ -363,6 +363,94 @@ test('leaderboard polls once a minute with an immediate first load, and refresh(
   }finally{global.setInterval=realSet;global.clearInterval=realClear}
 });
 
+test('queue race: a newer state queued while the first send is in flight is kept and sent next',async()=>{
+  const createBoardMock=require(path.join(__dirname,'board-mock.js'));
+  const m=await createBoardMock({port:0});
+  const mem={};
+  const prevLS=global.localStorage, prevCfg=global.BOARD_CONFIG;
+  global.localStorage={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}};
+  global.BOARD_CONFIG={provider:'mock',mockUrl:m.url,supabaseUrl:'',supabaseAnonKey:''};
+  const realFetch=global.fetch;
+  try{
+    const ev='2026 Queue Race Family Christmas Lights';
+    B.writeQueue([]);
+    reg(m.store,{id:'QRACE',team:'Racer',event:ev,goal:'corners',needed:4,marked:1});
+    const base={id:'QRACE',team:'Racer',event:ev,goal:'corners',test:false,theme:'',locked:false,lockMs:null};
+    let release, first=true;
+    const gate=new Promise(r=>{release=r});
+    const sent=[];
+    global.fetch=async(u,o)=>{ if(first){first=false;await gate;} const j=JSON.parse(o.body); sent.push(j.payload.marked+(j.payload.locked?'L':'')); return realFetch(u,o); };
+    B.enqueue(B.sanitizePayload(Object.assign({},base,{needed:3,marked:2,updatedMs:1000})),WT);
+    const flushing=B.flushQueue();
+    await new Promise(r=>setTimeout(r,30));
+    // second tap while the first report is still in flight
+    B.enqueue(B.sanitizePayload(Object.assign({},base,{needed:2,marked:3,updatedMs:2000})),WT);
+    B.flushQueue();
+    ok(B.readQueue().length===1&&B.readQueue()[0].payload.marked===3,'newer state should be queued');
+    release();
+    await flushing;
+    await new Promise(r=>setTimeout(r,50));
+    const row=m.store.list(ev,false).find(r=>r.id==='QRACE');
+    ok(row&&row.marked===3,'board should end at marked 3, got '+(row&&row.marked)+' sent='+JSON.stringify(sent));
+    ok(B.readQueue().length===0,'queue should drain, left '+B.readQueue().length);
+  }finally{global.fetch=realFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS;await m.close()}
+});
+test('queue race: a lock-in queued while an unlocked report is in flight is not dropped',async()=>{
+  const createBoardMock=require(path.join(__dirname,'board-mock.js'));
+  const m=await createBoardMock({port:0});
+  const mem={};
+  const prevLS=global.localStorage, prevCfg=global.BOARD_CONFIG;
+  global.localStorage={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}};
+  global.BOARD_CONFIG={provider:'mock',mockUrl:m.url,supabaseUrl:'',supabaseAnonKey:''};
+  const realFetch=global.fetch;
+  try{
+    const ev='2026 Queue Lock Family Christmas Lights';
+    B.writeQueue([]);
+    reg(m.store,{id:'QLOCK',team:'Locker',event:ev,goal:'corners',needed:4,marked:1});
+    const base={id:'QLOCK',team:'Locker',event:ev,goal:'corners',test:false,theme:''};
+    let release, first=true;
+    const gate=new Promise(r=>{release=r});
+    global.fetch=async(u,o)=>{ if(first){first=false;await gate;} return realFetch(u,o); };
+    B.enqueue(B.sanitizePayload(Object.assign({},base,{needed:0,marked:5,locked:false,lockMs:null,updatedMs:1000})),WT);
+    const flushing=B.flushQueue();
+    await new Promise(r=>setTimeout(r,30));
+    const lockMs=Math.floor(Date.now()/1000)*1000;
+    B.enqueue(B.sanitizePayload(Object.assign({},base,{needed:0,marked:5,locked:true,lockMs,updatedMs:2000})),WT);
+    B.flushQueue();
+    // an older unlocked state must not overwrite the queued lock-in either
+    B.enqueue(B.sanitizePayload(Object.assign({},base,{needed:1,marked:4,locked:false,lockMs:null,updatedMs:1500})),WT);
+    ok(B.readQueue().length===1&&B.readQueue()[0].payload.locked===true,'queued lock must survive an unlocked enqueue');
+    release();
+    await flushing;
+    await new Promise(r=>setTimeout(r,50));
+    const row=m.store.list(ev,false).find(r=>r.id==='QLOCK');
+    ok(row&&row.locked===true&&+row.lockMs===lockMs,'board should be locked, got '+JSON.stringify(row));
+    ok(B.readQueue().length===0,'queue should drain, left '+B.readQueue().length);
+  }finally{global.fetch=realFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS;await m.close()}
+});
+test('queue race: a 409 for an in-flight report drops only that report, not a newer queued state',async()=>{
+  const mem={};
+  const prevLS=global.localStorage, prevFetch=global.fetch, prevCfg=global.BOARD_CONFIG, prevInfo=console.info;
+  global.localStorage={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}};
+  console.info=()=>{};
+  global.BOARD_CONFIG={provider:'mock',mockUrl:'http://127.0.0.1:9',supabaseUrl:'',supabaseAnonKey:''};
+  try{
+    B.writeQueue([]);
+    let release; const gate=new Promise(r=>{release=r});
+    const sent=[];
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);sent.push(j.payload.marked);if(sent.length===1){await gate;return {ok:false,status:409,text:async()=>'card is locked'}}return {ok:true,status:204,text:async()=>''}};
+    B.enqueue({id:'Q409R',team:'X',event:EV,goal:'line',needed:1,marked:1,locked:false,updatedMs:1000,test:false},WT);
+    const flushing=B.flushQueue();
+    await new Promise(r=>setTimeout(r,20));
+    B.enqueue({id:'Q409R',team:'X',event:EV,goal:'line',needed:0,marked:2,locked:true,lockMs:1000,updatedMs:2000,test:false},WT);
+    release();
+    await flushing;
+    console.info=prevInfo;
+    ok(sent.length===2&&sent[1]===2,'newer state should still be sent, sent='+JSON.stringify(sent));
+    ok(B.readQueue().length===0,'queue drained');
+  }finally{console.info=prevInfo;global.fetch=prevFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS}
+});
+
 module.exports=async function runBoardTests(okFn){
   const results=[];
   for(const t of tests){

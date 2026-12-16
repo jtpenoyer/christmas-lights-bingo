@@ -183,8 +183,9 @@ const tapCell = async (p, i) => {
   ok('live generator shows the password gate', await gen.locator('#gPw').isVisible());
   await gen.fill('#gPw', ADMIN);
   await gen.locator('#gPwGo').click();
-  await gen.waitForTimeout(800);
-  ok('live generator unlocks with the env password', await gen.locator('#gGen').isVisible());
+  // The unlock waits on a live verify_admin round trip; a fixed 800 ms wait was flaky.
+  const unlocked = await gen.locator('#gGen').waitFor({state: 'visible', timeout: 15000}).then(() => true).catch(() => false);
+  ok('live generator unlocks with the env password', unlocked);
   ok('generator password is not stored in sessionStorage or localStorage', await gen.evaluate(pw => {
     const dump = s => { let o = ''; for (let i = 0; i < s.length; i++) o += s.key(i) + '=' + s.getItem(s.key(i)) + '\n'; return o; };
     return dump(sessionStorage).indexOf(pw) < 0 && dump(localStorage).indexOf(pw) < 0 && sessionStorage.getItem('xlb:genPw') == null;

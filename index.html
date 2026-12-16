@@ -989,13 +989,21 @@ function writeQueue(q){lsSet(QUEUE_KEY,q)}
 
 function enqueue(payload,wt){
   try{
-    var q=readQueue(),i,item={payload:payload,wt:wt,wk:wt,tries:0,queuedMs:Date.now(),nextTry:0};
-    for(i=0;i<q.length;i++)if(q[i]&&q[i].payload&&q[i].payload.id===payload.id&&!!q[i].payload.test===!!payload.test){q[i]=item;writeQueue(q);return}
+    var q=readQueue(),i,seq=0,item;
+    /* each queued entry gets a unique seq so a completed send can tell whether it is still the entry it sent */
+    for(i=0;i<q.length;i++)if(q[i]&&+q[i].seq>seq)seq=+q[i].seq;
+    seq=Math.max(seq,queueSeq)+1;queueSeq=seq;
+    item={payload:payload,wt:wt,wk:wt,tries:0,queuedMs:Date.now(),nextTry:0,seq:seq};
+    for(i=0;i<q.length;i++)if(q[i]&&q[i].payload&&q[i].payload.id===payload.id&&!!q[i].payload.test===!!payload.test){
+      /* a queued lock-in is never replaced by an older, unlocked state */
+      if(q[i].payload.locked&&!(payload&&payload.locked))return;
+      q[i]=item;writeQueue(q);return
+    }
     q.push(item);writeQueue(q);
   }catch(e){}
 }
 
-var flushing=false,authFailCount=0,syncListeners=[];
+var flushing=false,authFailCount=0,syncListeners=[],queueSeq=0;
 function onSyncStatus(fn){if(typeof fn==='function')syncListeners.push(fn)}
 function setSyncStatus(state,detail){
   try{for(var i=0;i<syncListeners.length;i++)syncListeners[i](state,detail)}catch(e){}
@@ -1007,39 +1015,60 @@ function setSyncStatus(state,detail){
     else el.classList.add('hidden');
   }catch(e){}
 }
+/* Find the queued entry that is the exact one sent (same seq). Entries queued by an
+   older build have no seq; fall back to identity/queuedMs for those. */
+function findSent(q,item){
+  var i;
+  for(i=0;i<q.length;i++){
+    var e=q[i];if(!e)continue;
+    if(item.seq!=null&&e.seq!=null){if(e.seq===item.seq)return i}
+    else if(e===item||(e.queuedMs===item.queuedMs&&e.payload&&item.payload&&e.payload.id===item.payload.id&&!!e.payload.test===!!item.payload.test))return i;
+  }
+  return -1;
+}
+/* Remove the sent entry only if it has not been replaced by a newer state meanwhile. */
+function removeSent(item){
+  var q=readQueue(),i=findSent(q,item);
+  if(i>=0)q.splice(i,1);
+  writeQueue(q);return q;
+}
+function bumpSent(item,retryMs){
+  var q=readQueue(),i=findSent(q,item);
+  if(i>=0){q[i].tries=(q[i].tries||0)+1;if(retryMs!=null)q[i].nextTry=Date.now()+retryMs}
+  writeQueue(q);
+}
 function flushQueue(){
   if(flushing)return Promise.resolve();
   flushing=true;
-  var q=readQueue();
+  var q;
   function next(){
-    if(!q.length){writeQueue(q);flushing=false;return Promise.resolve()}
+    q=readQueue();
+    if(!q.length){flushing=false;return Promise.resolve()}
     var item=q[0];
+    if(!item){q.shift();writeQueue(q);return next()}
     if(item.nextTry&&Date.now()<item.nextTry){flushing=false;return Promise.resolve()}
     return postReport(item.payload,item.wt||item.wk).then(function(r){
       if(r&&r.ok){
         authFailCount=0;setSyncStatus('ok');
-        q.shift();writeQueue(q);return next();
+        removeSent(item);return next();
       }
       if(r&&isRateLimited(r.status,r.error)){
-        item.tries=(item.tries||0)+1;
-        item.nextTry=Date.now()+Math.min(30000,2000*Math.pow(2,Math.min(item.tries,4)));
-        writeQueue(q);flushing=false;return;
+        bumpSent(item,Math.min(30000,2000*Math.pow(2,Math.min((item.tries||0)+1,4))));
+        flushing=false;return;
       }
       if(r&&isAuthError(r.status)){
         authFailCount=(authFailCount||0)+1;
-        item.tries=(item.tries||0)+1;
-        item.nextTry=Date.now()+Math.min(60000,5000*Math.pow(2,Math.min(item.tries,4)));
+        bumpSent(item,Math.min(60000,5000*Math.pow(2,Math.min((item.tries||0)+1,4))));
         if(authFailCount>=2)setSyncStatus('auth-fail',r.status);
-        writeQueue(q);flushing=false;return;
+        flushing=false;return;
       }
       if(r&&isFatalClientError(r.status,r.error)){
         try{if(r.status===409)console.info('Leaderboard report ignored: this card is already locked on the board (409). Its locked row stays as it was.');else console.warn('Leaderboard report dropped after a validation error ('+r.status+'): '+(r.error||'rejected')+' (card '+(item.payload&&item.payload.id||'')+')')}catch(e){}
-        q.shift();writeQueue(q);return next();
+        removeSent(item);return next();
       }
-      item.tries=(item.tries||0)+1;
-      writeQueue(q);
+      bumpSent(item,null);
       flushing=false;
-    }).catch(function(){item.tries=(item.tries||0)+1;writeQueue(q);flushing=false});
+    }).catch(function(){bumpSent(item,null);flushing=false});
   }
   return next();
 }
