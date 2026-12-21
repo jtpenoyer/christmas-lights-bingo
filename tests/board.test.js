@@ -451,6 +451,197 @@ test('queue race: a 409 for an in-flight report drops only that report, not a ne
   }finally{console.info=prevInfo;global.fetch=prevFetch;global.BOARD_CONFIG=prevCfg;global.localStorage=prevLS}
 });
 
+
+/* ---- regression: stale 401/403 entries must not block or mislead other cards (Dec 18 live run) ---- */
+function queueEnv(){
+  const mem={};
+  const env={mem,prevLS:global.localStorage,prevFetch:global.fetch,prevCfg:global.BOARD_CONFIG,prevDoc:global.document,prevWarn:console.warn};
+  global.localStorage={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}};
+  global.BOARD_CONFIG={provider:'mock',mockUrl:'http://127.0.0.1:9',supabaseUrl:'',supabaseAnonKey:''};
+  console.warn=()=>{};
+  const banner={hidden:true,textContent:'board sync failed',classList:{remove(c){if(c==='hidden')banner.hidden=false},add(c){if(c==='hidden')banner.hidden=true}}};
+  global.document={visibilityState:'visible',getElementById:id=>id==='boardSyncFail'?banner:null};
+  env.banner=banner;
+  env.restore=()=>{console.warn=env.prevWarn;global.fetch=env.prevFetch;global.BOARD_CONFIG=env.prevCfg;global.localStorage=env.prevLS;if(env.prevDoc===undefined)delete global.document;else global.document=env.prevDoc;B.setActiveCard(null);B.writeQueue([])};
+  B.writeQueue([]);B.setActiveCard(null);
+  return env;
+}
+function qp(id,marked,extra){return Object.assign({id,team:'Team '+id,event:EV,goal:'line',needed:2,marked:marked||1,locked:false,updatedMs:1000+(marked||1),test:false},extra||{})}
+function reply(status,text){return {ok:status>=200&&status<300,status,text:async()=>text||''}}
+const REG401='{"code":"42501","message":"not registered"}';
+
+test('queue fix: a stale 401 not registered at q[0] is dropped and does not block a valid card at q[1]',async()=>{
+  const env=queueEnv();
+  try{
+    const sent=[];
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);sent.push(j.payload.id);return j.payload.id==='OLD01'?reply(401,REG401):reply(204)};
+    B.enqueue(qp('OLD01'),WT3);
+    B.enqueue(qp('3B5F8',3),WT);
+    ok(B.readQueue().length===2&&B.readQueue()[0].payload.id==='OLD01');
+    B.setActiveCard({id:'3B5F8',event:EV},false);
+    await B.flushQueue();
+    const left=B.readQueue();
+    ok(sent.join(',')==='OLD01,3B5F8','both should be sent in order, sent='+JSON.stringify(sent));
+    ok(left.length===0,'stale and valid entries should both leave the queue, left '+JSON.stringify(left.map(e=>e.payload.id)));
+    await B.flushQueue();
+    ok(sent.length===2,'stale card must not be retried, sent='+JSON.stringify(sent));
+  }finally{env.restore()}
+});
+test('queue fix: a stale card 401 not registered does not show the outdated-link banner on the open valid card',async()=>{
+  const env=queueEnv();
+  try{
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);return j.payload.id==='OLD01'||j.payload.id==='OLD02'?reply(401,'not registered'):reply(204)};
+    B.setActiveCard({id:'3B5F8',event:EV},false);
+    B.enqueue(qp('OLD01'),WT3);
+    B.enqueue(qp('3B5F8',3),WT);
+    await B.flushQueue();
+    ok(env.banner.hidden,'banner must stay hidden when only a stale card was rejected, text='+env.banner.textContent);
+    B.enqueue(qp('OLD02'),WT3);
+    await B.flushQueue();
+    ok(env.banner.hidden,'banner must stay hidden after another stale rejection');
+    B.enqueue(qp('3B5F8',2,{event:'2025 Other Family Christmas Lights'}),WT3);
+    global.fetch=async()=>reply(403,'not registered');
+    await B.flushQueue();
+    ok(env.banner.hidden,'same id in another event is not the open card');
+    B.enqueue(qp('3B5F8',2,{test:true}),WT2);
+    await B.flushQueue();
+    ok(env.banner.hidden,'same id in test mode is not the open real card');
+  }finally{env.restore()}
+});
+test('queue fix: the open card getting 401 not registered is dropped and shows the clear outdated-link message',async()=>{
+  const env=queueEnv();
+  try{
+    global.fetch=async()=>reply(401,REG401);
+    B.setActiveCard({id:'OLD77',event:EV},false);
+    B.enqueue(qp('OLD77'),WT3);
+    await B.flushQueue();
+    ok(B.readQueue().length===0,'rejected open card should be dropped, left '+B.readQueue().length);
+    ok(!env.banner.hidden,'banner should show for the open card');
+    ok(/outdated or unregistered/.test(env.banner.textContent)&&/latest link/.test(env.banner.textContent),'message='+env.banner.textContent);
+    env.banner.classList.add('hidden');
+    global.fetch=async()=>reply(403,'not your card');
+    B.enqueue(qp('OLD77',2),WT3);
+    await B.flushQueue();
+    ok(B.readQueue().length===0&&!env.banner.hidden,'403 not your card should drop and show');
+    global.fetch=async()=>reply(204);
+    B.enqueue(qp('OLD77',3),WT);
+    await B.flushQueue();
+    ok(B.readQueue().length===0&&env.banner.hidden,'banner should hide after a clean sync');
+  }finally{env.restore()}
+});
+test('queue fix: reportProgress marks the reporting card as the open card',async()=>{
+  const env=queueEnv();
+  try{
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);return j.payload.id==='OLD01'?reply(401,REG401):reply(204)};
+    const marks=Array.from({length:25},(_,i)=>i<3);
+    B.reportProgress({id:'3B5F8',team:'Express',event:EV,goal:'line'},{marks},{wt:WT});
+    await new Promise(r=>setTimeout(r,20));
+    B.enqueue(qp('OLD01'),WT3);
+    await B.flushQueue();
+    ok(env.banner.hidden,'stale rejection hidden on card opened through reportProgress');
+    global.fetch=async()=>reply(401,REG401);
+    B.reportProgress({id:'3B5F8',team:'Express',event:EV,goal:'line'},{marks},{wt:WT});
+    await new Promise(r=>setTimeout(r,20));
+    ok(!env.banner.hidden&&/outdated or unregistered/.test(env.banner.textContent),'open card rejection shows banner, text='+env.banner.textContent);
+  }finally{env.restore()}
+});
+test('queue fix: opening a different card clears an outdated-link banner left by the previous card',async()=>{
+  const env=queueEnv();
+  try{
+    global.fetch=async()=>reply(401,'not registered');
+    B.setActiveCard({id:'OLD77',event:EV},false);
+    B.enqueue(qp('OLD77'),WT3);
+    await B.flushQueue();
+    ok(!env.banner.hidden,'banner shown for outdated open card');
+    B.setActiveCard({id:'3B5F8',event:EV},false);
+    ok(env.banner.hidden,'switching to another card hides the previous card banner');
+  }finally{env.restore()}
+});
+test('queue fix: a 401 for an in-flight report does not drop a newer state queued for that card meanwhile',async()=>{
+  const env=queueEnv();
+  try{
+    let release;const gate=new Promise(r=>{release=r});
+    const sent=[];
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);sent.push(j.payload.id+':'+j.payload.marked);if(sent.length===1){await gate;return reply(401,REG401)}return j.payload.id==='NEW01'?reply(204):reply(401,REG401)};
+    B.enqueue(qp('OLD01',1),WT3);
+    const flushing=B.flushQueue();
+    await new Promise(r=>setTimeout(r,20));
+    B.enqueue(qp('OLD01',2),WT3);
+    B.enqueue(qp('NEW01',4),WT);
+    release();
+    await flushing;
+    const left=B.readQueue();
+    ok(sent.includes('OLD01:2'),'newer stale state should still be checked, sent='+JSON.stringify(sent));
+    ok(sent.includes('NEW01:4'),'valid card behind should sync, sent='+JSON.stringify(sent));
+    ok(left.length===0,'queue drained, left '+JSON.stringify(left.map(e=>e.payload.id)));
+  }finally{env.restore()}
+});
+test('queue fix: a lock-in queued behind a stale 401 card is still delivered',async()=>{
+  const env=queueEnv();
+  try{
+    const sent=[];
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);sent.push(j.payload);return j.payload.id==='OLD01'?reply(401,REG401):reply(204)};
+    B.enqueue(qp('OLD01'),WT3);
+    B.enqueue(qp('3B5F8',5),WT);
+    B.enqueue(qp('3B5F8',5,{locked:true,lockMs:Date.now(),needed:0}),WT);
+    B.enqueue(qp('3B5F8',4),WT);
+    await B.flushQueue();
+    const lock=sent.filter(p=>p.id==='3B5F8');
+    ok(lock.length===1&&lock[0].locked===true,'lock-in should be sent, got '+JSON.stringify(lock.map(p=>({m:p.marked,l:p.locked}))));
+    ok(B.readQueue().length===0,'queue drained');
+  }finally{env.restore()}
+});
+for(const kind of ['500','429','network']){
+  test('queue fix: a backed-off '+kind+' failure on one card does not starve a ready update for another card, and still retries',async()=>{
+    const env=queueEnv();
+    try{
+      const sent=[];let failing=true;
+      global.fetch=async(u,o)=>{
+        const j=JSON.parse(o.body);sent.push(j.payload.id);
+        if(j.payload.id==='SLOW1'&&failing){
+          if(kind==='network')throw new TypeError('Failed to fetch');
+          return kind==='429'?reply(429,'rate limited'):reply(500,'boom');
+        }
+        return reply(204);
+      };
+      B.enqueue(qp('SLOW1'),WT2);
+      await B.flushQueue();
+      ok(B.readQueue().length===1&&B.readQueue()[0].payload.id==='SLOW1','SLOW1 should stay queued');
+      if(kind==='network'){
+        // a network error ends the pass; put SLOW1 into backoff as a 429/online retry would later find it
+        const q=B.readQueue();q[0].nextTry=Date.now()+60000;B.writeQueue(q);
+      }else if(kind==='429'){
+        ok(B.readQueue()[0].nextTry>Date.now(),kind+' should back the failed entry off');
+      }
+      B.enqueue(qp('FAST1',3),WT);
+      sent.length=0;
+      await B.flushQueue();
+      ok(sent.includes('FAST1'),'FAST1 should be sent while SLOW1 waits, sent='+JSON.stringify(sent));
+      if(kind==='500')ok(sent.indexOf('SLOW1')===0,'500 entry is retried (no backoff) but must not block FAST1, sent='+JSON.stringify(sent));
+      else ok(!sent.includes('SLOW1'),'backed-off SLOW1 should not be retried early, sent='+JSON.stringify(sent));
+      let left=B.readQueue();
+      ok(left.length===1&&left[0].payload.id==='SLOW1','only SLOW1 should remain, left '+JSON.stringify(left.map(e=>e.payload.id)));
+      failing=false;left[0].nextTry=Date.now()-1;B.writeQueue(left);
+      sent.length=0;
+      await B.flushQueue();
+      ok(sent.includes('SLOW1')&&B.readQueue().length===0,'SLOW1 should retry and drain, sent='+JSON.stringify(sent));
+    }finally{env.restore()}
+  });
+}
+test('queue fix: a 5xx entry is kept for retry and does not block cards behind it in the same flush',async()=>{
+  const env=queueEnv();
+  try{
+    const sent=[];
+    global.fetch=async(u,o)=>{const j=JSON.parse(o.body);sent.push(j.payload.id);return j.payload.id==='SLOW1'?reply(503,'busy'):reply(204)};
+    B.enqueue(qp('SLOW1'),WT2);
+    B.enqueue(qp('FAST1',3),WT);
+    await B.flushQueue();
+    const left=B.readQueue();
+    ok(sent.join(',')==='SLOW1,FAST1','sent='+JSON.stringify(sent));
+    ok(left.length===1&&left[0].payload.id==='SLOW1','SLOW1 kept for retry');
+  }finally{env.restore()}
+});
+
 module.exports=async function runBoardTests(okFn){
   const results=[];
   for(const t of tests){

@@ -252,7 +252,7 @@ body.boardpage .bgpat,body.boardpage .snow{position:fixed}
 
 #genGate{flex-direction:column}
 #gPw{width:100%;padding:10px;font-size:18px;border-radius:10px;border:2px solid #999;box-sizing:border-box}
-.boardsync{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;background:rgba(40,10,10,.88);color:#fff;font-size:12px;font-weight:700;letter-spacing:.02em;padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;white-space:nowrap}
+.boardsync{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;background:rgba(40,10,10,.88);color:#fff;font-size:12px;font-weight:700;letter-spacing:.02em;padding:6px 14px;border-radius:14px;max-width:min(92vw,440px);text-align:center;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:none;white-space:normal}
 .boardsync.hidden{display:none}
 #gWipeAll{font-size:14px}
 </style>
@@ -933,15 +933,31 @@ function enqueue(payload,wt){
 
 var flushing=false,authFailCount=0,syncListeners=[],queueSeq=0;
 function onSyncStatus(fn){if(typeof fn==='function')syncListeners.push(fn)}
-function setSyncStatus(state,detail){
-  try{for(var i=0;i<syncListeners.length;i++)syncListeners[i](state,detail)}catch(e){}
+var activeCard=null,activeRejected=false;
+var OUTDATED_MSG='This card link is outdated or unregistered \u2014 ask the organizer for the latest link.';
+/* The card page tells the queue which card is open, so a rejection of some other
+   (stale) card left in the shared queue never shows a banner on this card. */
+function cardKey(id,event,test){return eventKey(event)+'\0'+String(id||'')+'\0'+(test?'1':'0')}
+function setActiveCard(card,test){
+  var k=(card&&card.id)?cardKey(card.id,card.event,test):null;
+  if(k!==activeCard){activeCard=k;activeRejected=false;renderSyncBanner()}
+  else if(activeRejected)renderSyncBanner();
+}
+function isActiveItem(item){
+  try{return !!activeCard&&!!item&&!!item.payload&&cardKey(item.payload.id,item.payload.event,item.payload.test)===activeCard}catch(e){return false}
+}
+function renderSyncBanner(){
   try{
     if(typeof document==='undefined')return;
     var el=document.getElementById('boardSyncFail');
     if(!el)return;
-    if(state==='auth-fail'){el.classList.remove('hidden');el.textContent='board sync failed'}
+    if(activeRejected&&activeCard){el.classList.remove('hidden');el.textContent=OUTDATED_MSG}
     else el.classList.add('hidden');
   }catch(e){}
+}
+function setSyncStatus(state,detail){
+  try{for(var i=0;i<syncListeners.length;i++)syncListeners[i](state,detail)}catch(e){}
+  renderSyncBanner();
 }
 /* Find the queued entry that is the exact one sent (same seq). Entries queued by an
    older build have no seq; fall back to identity/queuedMs for those. */
@@ -965,37 +981,74 @@ function bumpSent(item,retryMs){
   if(i>=0){q[i].tries=(q[i].tries||0)+1;if(retryMs!=null)q[i].nextTry=Date.now()+retryMs}
   writeQueue(q);
 }
+/* Position of the first queued entry that is ready to send now and has not
+   already been tried in this flush pass. A backed-off or already-tried entry
+   for one card never blocks a ready entry for another card behind it. */
+function nextReadyIndex(q,attempted){
+  var now=Date.now(),i;
+  for(i=0;i<q.length;i++){
+    var e=q[i];
+    if(!e)return i;
+    if(e.nextTry&&now<e.nextTry)continue;
+    if(attempted[entryKey(e,i)])continue;
+    return i;
+  }
+  return -1;
+}
+function entryKey(e,i){
+  if(e&&e.seq!=null)return 's'+e.seq;
+  return 'q'+(e&&e.queuedMs)+'|'+(e&&e.payload&&e.payload.id)+'|'+i;
+}
+/* Permanent card rejections: the server says this card is not registered
+   (e.g. its event was regenerated) or the write token is not its own.
+   Retrying can never succeed, so the entry is dropped. */
+function isDeadCardRejection(status,error){
+  return isAuthError(status);
+}
 function flushQueue(){
   if(flushing)return Promise.resolve();
   flushing=true;
-  var q;
+  var attempted={},q;
   function next(){
     q=readQueue();
     if(!q.length){flushing=false;return Promise.resolve()}
-    var item=q[0];
-    if(!item){q.shift();writeQueue(q);return next()}
-    if(item.nextTry&&Date.now()<item.nextTry){flushing=false;return Promise.resolve()}
+    var idx=nextReadyIndex(q,attempted);
+    if(idx<0){flushing=false;return Promise.resolve()}
+    var item=q[idx];
+    if(!item){q.splice(idx,1);writeQueue(q);return next()}
+    attempted[entryKey(item,idx)]=1;
     return postReport(item.payload,item.wt||item.wk).then(function(r){
       if(r&&r.ok){
-        authFailCount=0;setSyncStatus('ok');
-        removeSent(item);return next();
+        authFailCount=0;
+        removeSent(item);
+        if(isActiveItem(item)){activeRejected=false;setSyncStatus('ok')}
+        return next();
       }
       if(r&&isRateLimited(r.status,r.error)){
         bumpSent(item,Math.min(30000,2000*Math.pow(2,Math.min((item.tries||0)+1,4))));
-        flushing=false;return;
+        return next();
       }
-      if(r&&isAuthError(r.status)){
+      if(r&&isDeadCardRejection(r.status,r.error)){
         authFailCount=(authFailCount||0)+1;
-        bumpSent(item,Math.min(60000,5000*Math.pow(2,Math.min((item.tries||0)+1,4))));
-        if(authFailCount>=2)setSyncStatus('auth-fail',r.status);
-        flushing=false;return;
+        try{console.warn('Leaderboard report dropped: card '+(item.payload&&item.payload.id||'')+' was rejected ('+r.status+' '+(r.error||'')+'); its link is outdated or unregistered.')}catch(e){}
+        var before=readQueue().length;
+        var left=removeSent(item);
+        if(isActiveItem(item)){
+          /* only if that exact entry was dropped; if a newer state for this card
+             replaced it meanwhile, that newer entry decides */
+          var stillSame=false,j;
+          for(j=0;j<left.length;j++)if(left[j]&&isActiveItem(left[j]))stillSame=true;
+          if(left.length<before||!stillSame){activeRejected=true;setSyncStatus('outdated',r.status)}
+        }
+        return next();
       }
       if(r&&isFatalClientError(r.status,r.error)){
         try{if(r.status===409)console.info('Leaderboard report ignored: this card is already locked on the board (409). Its locked row stays as it was.');else console.warn('Leaderboard report dropped after a validation error ('+r.status+'): '+(r.error||'rejected')+' (card '+(item.payload&&item.payload.id||'')+')')}catch(e){}
         removeSent(item);return next();
       }
+      /* 5xx / 408: keep it queued and retry on a later flush; try other cards now */
       bumpSent(item,null);
-      flushing=false;
+      return next();
     }).catch(function(){bumpSent(item,null);flushing=false});
   }
   return next();
@@ -1023,6 +1076,7 @@ function reportProgress(card,state,opts){
       test:test
     });
     if(!payload.team||!ID_RE.test(payload.id))return;
+    setActiveCard({id:payload.id,event:payload.event},payload.test);
     enqueue(payload,wt);
     flushQueue();
   }catch(e){}
@@ -1095,6 +1149,7 @@ var api={
   writeQueue:writeQueue,
   reportProgress:reportProgress,
   onSyncStatus:onSyncStatus,
+  setActiveCard:setActiveCard,
   subscribe:subscribe,
   boardUrl:boardUrl,
   fmtClock:fmtClock,
