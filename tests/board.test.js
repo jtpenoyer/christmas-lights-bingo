@@ -642,6 +642,126 @@ test('queue fix: a 5xx entry is kept for retry and does not block cards behind i
   }finally{env.restore()}
 });
 
+
+// ---- Bi-directional sync, primary-device lock-in & leaderboard preview ----
+const SAMPLE_ITEMS=Array.from({length:24},(_,i)=>'🎄 Item '+(i+1));
+function regSyncCard(store,id='SYNC1',goal='corners',free=true){
+  const r=store.register({event:'Sync Event',cards:[{id,team:'Sync Team',goal,needed:4,marked:free?1:0,free,items:SAMPLE_ITEMS,wt:WT,wtTest:WT2}]});
+  ok(r.ok,'register failed: '+r.error);
+  return r;
+}
+
+test('sync_card: first device auto-claims primary and read_card_state does not burn write rate limit',()=>{
+  const s=B.makeStore();regSyncCard(s);
+  const r1=s.readState('Sync Event','SYNC1',false,WT,'dev_alpha');
+  ok(r1.ok&&r1.data.primary_device_id==='dev_alpha','first reader claims primary: '+JSON.stringify(r1));
+  // 15 reads should never hit the 8-writes/10s rate limit
+  for(let i=0;i<15;i++){
+    const rr=s.readState('Sync Event','SYNC1',false,WT,'dev_beta');
+    ok(rr.ok&&rr.data.primary_device_id==='dev_alpha','read '+i+' ok and primary stays dev_alpha');
+  }
+});
+
+test('sync_card: concurrent per-cell LWW merge combines marks from two devices without clobbering',()=>{
+  const s=B.makeStore();regSyncCard(s,'MERGE1','corners',true);
+  const mA=B.defaultCellMarks(true),tA=B.defaultCellTs(0);
+  mA[0]=true;tA[0]=1000;
+  const rA=s.sync({id:'MERGE1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:mA,cellTs:tA,updatedMs:Date.now()},WT);
+  ok(rA.ok&&rA.data.primary_device_id==='dev_A'&&rA.data.cell_marks[0]===true&&rA.data.marked===2&&rA.data.needed===3,'A synced: '+JSON.stringify(rA.data));
+
+  // Device B was offline: cell 0 is false@0, cell 4 is true@1001
+  const mB=B.defaultCellMarks(true),tB=B.defaultCellTs(0);
+  mB[4]=true;tB[4]=1001;
+  const rB=s.sync({id:'MERGE1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:mB,cellTs:tB,updatedMs:Date.now()},WT);
+  ok(rB.ok,'B synced: '+rB.error);
+  ok(rB.data.cell_marks[0]===true&&rB.data.cell_marks[4]===true&&rB.data.cell_marks[12]===true,'both marks preserved + FREE');
+  ok(rB.data.marked===3&&rB.data.needed===2,'server recomputed marked=3 needed=2, got '+rB.data.marked+'/'+rB.data.needed);
+
+  // Newer unmark wins over older mark
+  mB[0]=false;tB[0]=2000;
+  const rB2=s.sync({id:'MERGE1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:mB,cellTs:tB,updatedMs:Date.now()},WT);
+  ok(rB2.ok&&rB2.data.cell_marks[0]===false&&rB2.data.cell_marks[4]===true&&rB2.data.marked===2&&rB2.data.needed===3,'newer unmark won');
+});
+
+test('sync_card: non-primary device cannot lock in, start trivia, or swap items (403 not primary device)',()=>{
+  const s=B.makeStore();regSyncCard(s,'GUARD1','corners',true);
+  const m=B.defaultCellMarks(true),t=B.defaultCellTs(0);
+  [0,4,20,24].forEach(i=>{m[i]=true;t[i]=1000});
+  ok(s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:m,cellTs:t,updatedMs:Date.now()},WT).ok,'A claims primary');
+
+  const rLock=s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:m,cellTs:t,locked:true,lockMs:Date.now(),updatedMs:Date.now()},WT);
+  ok(!rLock.ok&&rLock.status===403&&/not primary/i.test(rLock.error),'B lock rejected 403: '+JSON.stringify(rLock));
+
+  const rTriv=s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:m,cellTs:t,triviaActive:true,updatedMs:Date.now()},WT);
+  ok(!rTriv.ok&&rTriv.status===403&&/not primary/i.test(rTriv.error),'B trivia rejected 403');
+
+  const swapped=SAMPLE_ITEMS.slice();swapped[0]='⛄ Swapped Item';
+  const rSwap=s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:m,cellTs:t,items:swapped,updatedMs:Date.now()},WT);
+  ok(!rSwap.ok&&rSwap.status===403&&/not primary/i.test(rSwap.error),'B item swap rejected 403');
+
+  // Primary A can swap and lock
+  const rSwapA=s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:m,cellTs:t,items:swapped,updatedMs:Date.now()},WT);
+  ok(rSwapA.ok&&rSwapA.data.items[0]==='⛄ Swapped Item','A swap ok');
+  const lockMs=B.secMs(Date.now());
+  const rLockA=s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:m,cellTs:t,locked:true,lockMs,updatedMs:Date.now()},WT);
+  ok(rLockA.ok&&rLockA.data.locked===true&&rLockA.data.lock_ms===lockMs,'A lock ok');
+
+  // Once locked, B syncing returns frozen authoritative state without error
+  const mLate=B.defaultCellMarks(true),tLate=B.defaultCellTs(0);
+  mLate[1]=true;tLate[1]=9999999999999;
+  const rFrozen=s.sync({id:'GUARD1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:mLate,cellTs:tLate,updatedMs:Date.now()},WT);
+  ok(rFrozen.ok&&rFrozen.data.locked===true&&rFrozen.data.cell_marks[1]===false&&rFrozen.data.lock_ms===lockMs,'frozen state returned to B');
+});
+
+test('claim_primary: blocked during active trivia (409), succeeds when idle, blocked when locked (409)',()=>{
+  const s=B.makeStore();regSyncCard(s,'HAND1','corners',true);
+  const m=B.defaultCellMarks(true),t=B.defaultCellTs(0);
+  ok(s.sync({id:'HAND1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:m,cellTs:t,triviaActive:true,triviaUntilMs:Date.now()+15000,updatedMs:Date.now()},WT).ok,'A starts trivia');
+
+  const blocked=s.claimPrimary('Sync Event','HAND1',false,'dev_B',WT);
+  ok(!blocked.ok&&blocked.status===409&&/trivia/i.test(blocked.error),'handover blocked during trivia: '+JSON.stringify(blocked));
+
+  // Primary clears trivia
+  ok(s.sync({id:'HAND1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:m,cellTs:t,triviaActive:false,updatedMs:Date.now()},WT).ok,'A clears trivia');
+
+  const okHand=s.claimPrimary('Sync Event','HAND1',false,'dev_B',WT);
+  ok(okHand.ok&&okHand.data.primary_device_id==='dev_B','B took over primary: '+JSON.stringify(okHand));
+
+  // Now B can lock, and once locked A cannot claim primary
+  [0,4,20,24].forEach(i=>{m[i]=true;t[i]=2000});
+  ok(s.sync({id:'HAND1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_B',cellMarks:m,cellTs:t,locked:true,lockMs:B.secMs(Date.now()),updatedMs:Date.now()},WT).ok,'B locked');
+  const blockedLocked=s.claimPrimary('Sync Event','HAND1',false,'dev_A',WT);
+  ok(!blockedLocked.ok&&blockedLocked.status===409&&/locked/i.test(blockedLocked.error),'handover blocked when locked');
+});
+
+test('board privacy: unlocked row hides items (null), locked row reveals items, never leaks private fields',()=>{
+  const s=B.makeStore();regSyncCard(s,'PRIV1','corners',true);
+  let rows=s.list('Sync Event',false);
+  ok(rows.length===1&&rows[0].items===null&&Array.isArray(rows[0].cellMarks)&&rows[0].cellMarks.length===25,'unlocked row hides items');
+  ok(!('primaryDeviceId' in rows[0])&&!('primary_device_id' in rows[0])&&!('wt' in rows[0]),'no private fields on unlocked row');
+
+  const m=B.defaultCellMarks(true),t=B.defaultCellTs(0);
+  [0,4,20,24].forEach(i=>{m[i]=true;t[i]=1000});
+  ok(s.sync({id:'PRIV1',event:'Sync Event',team:'Sync Team',goal:'corners',test:false,deviceId:'dev_A',cellMarks:m,cellTs:t,locked:true,lockMs:B.secMs(Date.now()),updatedMs:Date.now()},WT).ok,'locked');
+  rows=s.list('Sync Event',false);
+  ok(rows[0].locked===true&&Array.isArray(rows[0].items)&&rows[0].items.length===24&&rows[0].items[0]==='🎄 Item 1','locked row reveals items');
+  ok(B.winningCells('corners',rows[0].cellMarks).join(',')==='0,4,20,24','winningCells corners');
+});
+
+test('queue fix: 403 not primary device drops the write without showing the outdated-link banner',async()=>{
+  const env=queueEnv();
+  try{
+    const statuses=[];B.onSyncStatus(s=>statuses.push(s));
+    global.fetch=async()=>reply(403,'{"message":"not primary device"}');
+    B.setActiveCard({id:'SEC1',event:'Sync Event'},false);
+    B.enqueue({id:'SEC1',team:'Team',event:'Sync Event',goal:'corners',locked:true,lockMs:B.secMs(Date.now()),updatedMs:B.secMs(Date.now()),theme:'',test:false,deviceId:'dev_B',cellMarks:B.defaultCellMarks(true),cellTs:B.defaultCellTs(0)},WT,'sync');
+    await B.flushQueue();
+    ok(B.readQueue().length===0,'rejected non-primary write dropped');
+    ok(env.banner.hidden===true,'outdated-link banner must NOT appear for not-primary error');
+    ok(statuses.includes('not_primary'),'status emitted not_primary');
+  }finally{env.restore()}
+});
+
 module.exports=async function runBoardTests(okFn){
   const results=[];
   for(const t of tests){

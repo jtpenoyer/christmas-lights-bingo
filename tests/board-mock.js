@@ -27,6 +27,21 @@ function createBoardMock(opts){
             if(!r.ok)return send(r.status||400,{message:r.error||'rejected'});
             return send(204,'');
           }
+          if(name==='sync_card'){
+            const r=store.sync(body.payload,body.wt||body.wk);
+            if(!r.ok)return send(r.status||400,{message:r.error||'rejected'});
+            return send(200,r.data);
+          }
+          if(name==='read_card_state'){
+            const r=store.readState(body.p_event||body.event||'',body.p_card_id||body.card_id||'',!!(body.p_test!=null?body.p_test:body.test),body.wt||body.wk,body.p_device_id||body.device_id||null);
+            if(!r.ok)return send(r.status||400,{message:r.error||'rejected'});
+            return send(200,r.data);
+          }
+          if(name==='claim_primary'){
+            const r=store.claimPrimary(body.p_event||body.event||'',body.p_card_id||body.card_id||'',!!(body.p_test!=null?body.p_test:body.test),body.p_device_id||body.device_id||'',body.wt||body.wk);
+            if(!r.ok)return send(r.status||400,{message:r.error||'rejected'});
+            return send(200,r.data);
+          }
           if(name==='register_cards'){
             const r=store.register(body.p_payload||body.payload||{});
             if(!r.ok)return send(r.status||400,{message:r.error||'rejected'});
@@ -66,10 +81,11 @@ function createBoardMock(opts){
       const rows=store.list(event,test).map(r=>({
         card_id:r.id,event:r.event,event_key:r.eventKey,team:r.team,goal:r.goal,
         needed:r.needed,marked:r.marked,locked:r.locked,lock_ms:r.lockMs,
-        updated_ms:r.updatedMs,theme:r.theme,test:!!r.test,received_at:r.receivedAt||null
+        updated_ms:r.updatedMs,theme:r.theme,test:!!r.test,received_at:r.receivedAt||null,
+        free:r.free!==false,cell_marks:r.cellMarks||[],items:r.locked?(r.items||null):null
       }));
       const blob=JSON.stringify(rows);
-      if(/"wt"|wt_hash|org_key_hash/.test(blob))return send(500,{message:'write token leaked'});
+      if(/"wt"|wt_hash|org_key_hash|primary_device_id|trivia_device_id/.test(blob))return send(500,{message:'private field leaked'});
       return send(200,rows);
     }
     send(404,{message:'not found'});

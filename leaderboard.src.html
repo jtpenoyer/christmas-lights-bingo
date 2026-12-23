@@ -29,7 +29,7 @@
       Finished (locked-in) teams are listed first, earliest lock-in time at the top.
       Everyone else is ranked by how many squares they still need to complete their goal
       (the best / shortest remaining path), then by most squares marked, then by most
-      recent progress. The board never shows another team’s card items or trivia questions.
+      recent progress. Tap any team to preview their 5×5 grid — item labels stay hidden while playing and are revealed once a team locks in.
     </details>
   </header>
   <div class="board-list" id="lbList" aria-live="polite"></div>
@@ -68,19 +68,87 @@
       box.innerHTML='<div class="board-empty">'+(err?'The board is temporarily unavailable.':'No teams have reported yet. Marks on a card show up here within a minute.')+'</div>';
       return;
     }
+    currentRows=rows.slice();
     box.innerHTML=rows.map(function(r){
       var one=r.needed===1&&!r.locked;
       var need=r.locked?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs,true)):'')):('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
       var flash=one?'<span class="lb-flash">🔥 ONE AWAY!</span>':'';
       var cls='lb-row'+(r.locked?' locked':'')+(one?' oneaway':'');
-      return '<article class="'+cls+'" data-rank="'+r.rank+'" data-id="'+esc(r.id)+'" data-needed="'+r.needed+'">'
+      var hint=r.locked?'Tap to view card':'Tap to preview grid';
+      return '<article class="'+cls+'" role="button" tabindex="0" data-rank="'+r.rank+'" data-id="'+esc(r.id)+'" data-needed="'+r.needed+'">'
         +'<div class="lb-rank">'+(r.rank===1?'🥇':r.rank===2?'🥈':r.rank===3?'🥉':r.rank)+'</div>'
         +'<div class="lb-main"><div class="lb-team">'+esc(r.team)+'</div>'
         +'<div class="lb-meta">🎯 '+esc(B.goalName(r.goal))+'</div></div>'
         +'<div class="lb-stat"><div class="lb-need">'+need+' '+flash+'</div>'
-        +'<div class="lb-marked">'+r.marked+' square'+(r.marked===1?'':'s')+' marked</div></div></article>';
+        +'<div class="lb-marked">'+r.marked+' square'+(r.marked===1?'':'s')+' marked</div>'
+        +'<div class="lb-tap-hint">'+hint+'</div></div></article>';
     }).join('');
   }
+  var currentRows=[];
+  function openPreview(id){
+    var r=null,i;
+    for(i=0;i<currentRows.length;i++)if(String(currentRows[i].id)===String(id)){r=currentRows[i];break}
+    if(!r)return;
+    document.querySelectorAll('.lb-preview-modal').forEach(function(x){x.remove()});
+    var free=r.free!==false;
+    var marks=(Array.isArray(r.cellMarks)&&r.cellMarks.length===25)?r.cellMarks:B.defaultCellMarks(free);
+    var reveal=!!(r.locked&&Array.isArray(r.items)&&(r.items.length===24||r.items.length===25));
+    var winSet={};
+    if(reveal&&B.winningCells){
+      B.winningCells(r.goal,marks).forEach(function(idx){winSet[idx]=1});
+    }
+    var cellsHtml='',labels=null;
+    if(reveal){
+      labels=r.items.slice(0,free?24:25);
+      if(free)labels.splice(12,0,null);
+    }
+    for(i=0;i<25;i++){
+      var isFree=free&&i===12;
+      var isFilled=!!marks[i]||isFree;
+      var isWin=!!winSet[i]&&isFilled;
+      var ccls='lb-cell'+(isFilled?' filled':'')+(isFree?' free':'')+(isWin?' win':'');
+      if(reveal){
+        var txt=isFree?'⭐ FREE':esc(labels[i]||'');
+        cellsHtml+='<div class="'+ccls+'" data-cell="'+i+'">'+txt+'</div>';
+      }else{
+        cellsHtml+='<div class="'+ccls+'" data-cell="'+i+'">'+(isFree?'⭐':'')+'</div>';
+      }
+    }
+    var status=r.locked
+      ?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs,true)):''))
+      :('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
+    var note=!r.locked
+      ?'Card items stay hidden until this team locks in.'
+      :(reveal?'Winning squares are highlighted in gold.':'Item labels were not recorded for this card.');
+    var m=document.createElement('div');
+    m.className='modal lb-preview-modal';
+    m.id='lbPreviewModal';
+    m.innerHTML='<div class="box lb-preview-box">'
+      +'<div class="lb-preview-head">'
+      +'<h2 class="lb-preview-team">'+esc(r.team)+'</h2>'
+      +'<div class="lb-preview-status'+(r.locked?' locked':'')+'">'+status+'</div>'
+      +'<div class="lb-preview-meta">🎯 '+esc(B.goalName(r.goal))+' · '+r.marked+'/25 marked</div>'
+      +'</div>'
+      +'<div class="lb-preview-letters'+(reveal?' revealed':'')+'"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>'
+      +'<div class="lb-mini-grid '+(reveal?'revealed':'shaded')+'" data-mode="'+(reveal?'revealed':'shaded')+'">'+cellsHtml+'</div>'
+      +'<div class="lb-preview-note">'+note+'</div>'
+      +'<div class="row"><button class="btn big" type="button" data-act="close">Done</button></div>'
+      +'</div>';
+    m.addEventListener('click',function(e){
+      if(e.target===m||e.target.closest('[data-act="close"]'))m.remove();
+    });
+    document.body.appendChild(m);
+  }
+  $('#lbList').addEventListener('click',function(e){
+    var row=e.target.closest('.lb-row');
+    if(row&&row.dataset.id)openPreview(row.dataset.id);
+  });
+  $('#lbList').addEventListener('keydown',function(e){
+    if(e.key==='Enter'||e.key===' '){
+      var row=e.target.closest('.lb-row');
+      if(row&&row.dataset.id){e.preventDefault();openPreview(row.dataset.id)}
+    }
+  });
   var lastLoad=0;
   function stamp(err){lastLoad=Date.now();var u=$('#lbUpdated');if(u)u.textContent='Scores refresh once a minute'+(err?'.':' (last updated '+B.fmtClock(lastLoad,false)+').')}
   var sub=B.subscribe(ev,test,function(rows,provider,err){render(rows,provider,err);stamp(err)});
