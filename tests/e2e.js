@@ -785,6 +785,169 @@ for(const [n,w,h] of headerVps){
   await ctx.close();
 }
 
+
+// ================= bi-directional sync, primary handover & leaderboard preview =================
+{
+  const syncMock=await createBoardMock();
+  const syncEv='2026 Sync Proto Christmas Lights';
+  const mkMock=async(w,h,devId)=>{
+    const ctx=await b.newContext({viewport:{width:w,height:h},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+    await ctx.addInitScript(({murl,did})=>{
+      let cfg;
+      Object.defineProperty(window,'BOARD_CONFIG',{configurable:true,enumerable:true,get(){return cfg},set(v){cfg=Object.assign({},v||{},{provider:'supabase',supabaseUrl:'',supabaseAnonKey:'local',mockUrl:murl})}});
+      if(did)try{localStorage.setItem('xlb:deviceId',did)}catch(e){}
+    },{murl:syncMock.url,did:devId});
+    await ctx.addInitScript(AUTO_UNLOCK,'demo');
+    const p=await ctx.newPage();
+    p.on('pageerror',e=>results.push('FAIL sync pageerror '+e.message));
+    p.on('dialog',d=>d.accept());
+    return {ctx,p};
+  };
+
+  // Generate 2 real cards via generator UI against the mock server (so items + free are registered!)
+  const genCtx=await mkMock(390,844,'dev_gen');
+  await genCtx.p.goto(BASE);await genCtx.p.waitForTimeout(400);
+  await genCtx.p.fill('#gEvent','2026 Sync Proto');
+  await genCtx.p.fill('#gTeams','Team Alpha\nTeam Beta');
+  await genCtx.p.selectOption('#gGoal','corners');
+  await genCtx.p.tap('#gGen');
+  await genCtx.p.waitForSelector('#cardsPanel:not(.hidden)',{timeout:5000});
+  const genCards=await genCtx.p.evaluate(()=>{
+    const g=JSON.parse(localStorage.getItem('xlb:gen'));
+    return g.cards.map(c=>({id:c.id,team:c.team,items:c.items,url:window.__bingo.cardFrag(c,c.wtTest)}));
+  });
+  await genCtx.ctx.close();
+  ok('SYNC: generator registered 2 cards with items on mock server',genCards.length===2&&genCards[0].items.length===24,JSON.stringify(genCards.map(c=>c.id)));
+
+  const card1Url=BASE+'?syncMs=150#'+genCards[0].url+'&qtest=1';
+  const card2Url=BASE+'?syncMs=150#'+genCards[1].url+'&qtest=1';
+
+  // 1. Two devices open Card 1: Device A claims primary, Device B sees secondary status
+  const devA=await mkMock(390,844,'dev_phone_A');
+  await devA.p.goto(card1Url);await devA.p.waitForTimeout(500);await dismissHelp(devA.p);
+  const aPrimary=await devA.p.evaluate(()=>({isPrimary:window.__bingo.isPrimaryDevice(),remote:window.__bingo.getRemotePrimary(),roleHidden:document.querySelector('#roleBanner').classList.contains('hidden')}));
+  ok('SYNC: Device A opens first and claims primary',aPrimary.isPrimary&&aPrimary.remote==='dev_phone_A'&&aPrimary.roleHidden,JSON.stringify(aPrimary));
+
+  const devB=await mkMock(390,844,'dev_phone_B');
+  await devB.p.goto(card1Url);await devB.p.waitForTimeout(500);await dismissHelp(devB.p);
+  const bRole=await devB.p.evaluate(()=>({isPrimary:window.__bingo.isPrimaryDevice(),remote:window.__bingo.getRemotePrimary(),roleVisible:!document.querySelector('#roleBanner').classList.contains('hidden'),btnTakeOver:!!document.querySelector('#btnTakeOver')}));
+  ok('SYNC: Device B opens same play link and sees secondary status bar',!bRole.isPrimary&&bRole.remote==='dev_phone_A'&&bRole.roleVisible&&bRole.btnTakeOver,JSON.stringify(bRole));
+
+  // 2. Concurrent / offline per-cell merge: A marks cell 1, B goes offline & marks cell 7, both sync -> converge to {1, 7}
+  await devB.ctx.setOffline(true);
+  await devA.p.locator('#grid .cell[data-i="1"]').tap();
+  await devB.p.locator('#grid .cell[data-i="7"]').tap();
+  await devA.p.waitForTimeout(400);
+  await devB.ctx.setOffline(false);
+  await devB.p.evaluate(()=>window.BingoBoard.flushQueue());
+  await devB.p.waitForTimeout(500);
+  await devA.p.evaluate(()=>window.__bingo.refreshCardState());
+  await devB.p.evaluate(()=>window.__bingo.refreshCardState());
+  await devA.p.waitForTimeout(300);
+  const marksA=await devA.p.evaluate(()=>({c1:!!window.__bingo.state.marks[1],c7:!!window.__bingo.state.marks[7],c12:!!window.__bingo.state.marks[12]}));
+  const marksB=await devB.p.evaluate(()=>({c1:!!window.__bingo.state.marks[1],c7:!!window.__bingo.state.marks[7],c12:!!window.__bingo.state.marks[12]}));
+  ok('SYNC: offline concurrent marks {1} on A and {7} on B merge cleanly on both devices',marksA.c1&&marksA.c7&&marksA.c12&&marksB.c1&&marksB.c7&&marksB.c12,'A='+JSON.stringify(marksA)+' B='+JSON.stringify(marksB));
+
+  // 3. Primary-only trivia & lock-in: B completes the Corners goal -> B does NOT get Lock In modal or #btnLock; A gets #btnLock
+  for(const idx of [0,4,20,24]){await devB.p.locator('#grid .cell[data-i="'+idx+'"]').tap();await devB.p.waitForTimeout(120)}
+  await devB.p.waitForTimeout(500);
+  const bWinState=await devB.p.evaluate(()=>({lockBtnHidden:document.querySelector('#btnLock').classList.contains('hidden'),modalCount:document.querySelectorAll('.modal').length}));
+  ok('SYNC: completing goal on secondary Device B does NOT show Lock In prompt or button',bWinState.lockBtnHidden&&bWinState.modalCount===0,JSON.stringify(bWinState));
+
+  await devA.p.evaluate(()=>window.__bingo.refreshCardState());
+  await devA.p.waitForTimeout(300);
+  const aWinState=await devA.p.evaluate(()=>({lockBtnVisible:!document.querySelector('#btnLock').classList.contains('hidden')}));
+  ok('SYNC: primary Device A receives merged winning marks and shows Lock In button',aWinState.lockBtnVisible,JSON.stringify(aWinState));
+
+  // 4. Device A starts trivia -> Device B handover is blocked (409 trivia in progress)
+  await devA.p.locator('#btnLock').tap({force:true});
+  await devA.p.locator('.modal [data-act="yes"]').waitFor({state:'visible',timeout:3000});
+  await devA.p.locator('.modal [data-act="yes"]').tap({force:true});
+  await waitQuiz(devA.p);
+  await devA.p.waitForTimeout(300);
+
+  await devB.p.locator('#btnTakeOver').tap();
+  await devB.p.locator('#btnTakeOverConfirm').waitFor({state:'visible',timeout:3000});
+  await devB.p.locator('#btnTakeOverConfirm').tap();
+  await devB.p.waitForTimeout(400);
+  const bBlocked=await devB.p.evaluate(()=>({isPrimary:window.__bingo.isPrimaryDevice(),toast:(document.querySelector('#toast')||{}).textContent||''}));
+  ok('SYNC: handover is blocked (409) while primary Device A has active 15s trivia',!bBlocked.isPrimary&&/trivia/i.test(bBlocked.toast),JSON.stringify(bBlocked));
+
+  // Device A answers trivia right and locks in -> Device B freezes on next sync
+  await answerQ(devA.p,'correct');
+  await devA.p.waitForTimeout(1200);
+  await devB.p.evaluate(()=>window.__bingo.refreshCardState());
+  await devB.p.waitForTimeout(300);
+  const bFrozen=await devB.p.evaluate(()=>({locked:!!window.__bingo.state.locked,lockBannerVisible:!document.querySelector('#lockBanner').classList.contains('hidden'),roleHidden:document.querySelector('#roleBanner').classList.contains('hidden'),certVisible:!document.querySelector('#btnCert').classList.contains('hidden')}));
+  ok('SYNC: Device B automatically freezes when primary Device A locks in',bFrozen.locked&&bFrozen.lockBannerVisible&&bFrozen.roleHidden&&bFrozen.certVisible,JSON.stringify(bFrozen));
+
+  await devA.ctx.close();
+  await devB.ctx.close();
+
+  // 5. Handover succeeds on Card 2 when no trivia is active
+  const dev2A=await mkMock(390,844,'dev_card2_A');
+  await dev2A.p.goto(card2Url);await dev2A.p.waitForTimeout(450);await dismissHelp(dev2A.p);
+  const dev2B=await mkMock(390,844,'dev_card2_B');
+  await dev2B.p.goto(card2Url);await dev2B.p.waitForTimeout(450);await dismissHelp(dev2B.p);
+  // Mark 2 squares on Card 2 so it has non-empty shaded preview on leaderboard while unlocked
+  await dev2A.p.locator('#grid .cell[data-i="0"]').tap();
+  await dev2A.p.locator('#grid .cell[data-i="4"]').tap();
+  await dev2A.p.waitForTimeout(300);
+
+  await dev2B.p.locator('#btnTakeOver').tap();
+  await dev2B.p.locator('#btnTakeOverConfirm').waitFor({state:'visible',timeout:3000});
+  await dev2B.p.locator('#btnTakeOverConfirm').tap();
+  await dev2B.p.waitForTimeout(400);
+  await dev2A.p.evaluate(()=>window.__bingo.refreshCardState());
+  await dev2A.p.waitForTimeout(250);
+  const handoverOk=await dev2B.p.evaluate(()=>({bPrimary:window.__bingo.isPrimaryDevice(),bRoleHidden:document.querySelector('#roleBanner').classList.contains('hidden')}));
+  const aDemoted=await dev2A.p.evaluate(()=>({aPrimary:window.__bingo.isPrimaryDevice(),aRoleVisible:!document.querySelector('#roleBanner').classList.contains('hidden')}));
+  ok('SYNC: explicit handover transfers Lock In to Device B when idle and demotes Device A',handoverOk.bPrimary&&handoverOk.bRoleHidden&&!aDemoted.aPrimary&&aDemoted.aRoleVisible,JSON.stringify({handoverOk,aDemoted}));
+  await dev2A.ctx.close();
+  await dev2B.ctx.close();
+
+  // 6. Leaderboard clickable read-only card preview: shaded while playing, reveals items on lock-in
+  const apiBoard=await fetch(syncMock.url+'/rest/v1/board?event=eq.'+encodeURIComponent(syncEv)+'&test=eq.true').then(x=>x.json());
+  const apiLocked=apiBoard.find(r=>r.card_id===genCards[0].id);
+  const apiUnlocked=apiBoard.find(r=>r.card_id===genCards[1].id);
+  ok('SYNC LB API: unlocked row has items=null, locked row has items array, no private fields',!!apiUnlocked&&apiUnlocked.items===null&&Array.isArray(apiUnlocked.cell_marks)&&!!apiLocked&&Array.isArray(apiLocked.items)&&apiLocked.items.length===24&&!('primary_device_id' in apiUnlocked),JSON.stringify({uItems:apiUnlocked&&apiUnlocked.items,lLen:apiLocked&&apiLocked.items&&apiLocked.items.length}));
+
+  const lbCtx=await mkMock(390,844,'dev_viewer');
+  await lbCtx.p.goto('http://localhost:8765/leaderboard.html?event='+encodeURIComponent(syncEv)+'&test=1');
+  await lbCtx.p.waitForSelector('.lb-row',{timeout:5000});
+
+  // Click unlocked team (Team Beta) -> shaded 5x5 grid with NO item labels
+  await lbCtx.p.locator('.lb-row[data-id="'+genCards[1].id+'"]').tap();
+  await lbCtx.p.waitForSelector('#lbPreviewModal',{timeout:3000});
+  const shadedInfo=await lbCtx.p.evaluate(firstItem=>{
+    const m=document.querySelector('#lbPreviewModal');
+    const grid=m&&m.querySelector('.lb-mini-grid');
+    const cells=[...(m?m.querySelectorAll('.lb-cell'):[])];
+    const filled=cells.filter(c=>c.classList.contains('filled')).length;
+    const text=grid?grid.textContent:'';
+    return {mode:grid&&grid.dataset.mode,count:cells.length,filled,hasFreeStar:cells[12]&&cells[12].textContent.includes('⭐'),leaksItem:text.includes(firstItem.replace(/^\S+\s+/,'')),nonStarText:text.replace(/[⭐\s]/g,'')};
+  },genCards[1].items[0]);
+  ok('SYNC LB preview: clicking unlocked team shows shaded 5x5 grid with NO item labels',shadedInfo.mode==='shaded'&&shadedInfo.count===25&&shadedInfo.filled===3&&shadedInfo.hasFreeStar&&!shadedInfo.leaksItem&&shadedInfo.nonStarText==='',JSON.stringify(shadedInfo));
+  await lbCtx.p.locator('#lbPreviewModal [data-act="close"]').tap();
+  await lbCtx.p.waitForTimeout(200);
+
+  // Click locked team (Team Alpha) -> revealed 5x5 grid with actual item labels and winning cells highlighted
+  await lbCtx.p.locator('.lb-row[data-id="'+genCards[0].id+'"]').tap();
+  await lbCtx.p.waitForSelector('#lbPreviewModal',{timeout:3000});
+  const revealedInfo=await lbCtx.p.evaluate(firstItem=>{
+    const m=document.querySelector('#lbPreviewModal');
+    const grid=m&&m.querySelector('.lb-mini-grid');
+    const cells=[...(m?m.querySelectorAll('.lb-cell'):[])];
+    const wins=cells.filter(c=>c.classList.contains('win')).map(c=>+c.dataset.cell);
+    return {mode:grid&&grid.dataset.mode,count:cells.length,firstCell:cells[0]&&cells[0].textContent,matchesFirst:cells[0]&&cells[0].textContent===firstItem,wins};
+  },genCards[0].items[0]);
+  ok('SYNC LB preview: clicking locked team reveals actual item labels and highlights winning cells',revealedInfo.mode==='revealed'&&revealedInfo.count===25&&revealedInfo.matchesFirst&&revealedInfo.wins.join(',')==='0,4,20,24',JSON.stringify(revealedInfo));
+  await lbCtx.p.locator('#lbPreviewModal [data-act="close"]').tap();
+
+  await lbCtx.ctx.close();
+  await syncMock.close();
+}
+
 await b.close();
 })();
 

@@ -100,6 +100,9 @@ body,[data-theme=sweater]{--bg:#fff8e7;--bg2:#8a1420;--ink:#5a0a10;--paper:#fffe
 @keyframes pulse{50%{transform:scale(1.07)}}
 .hidden{display:none!important}
 .lockbanner{background:var(--accent2);color:var(--cellink);font-weight:900;border-radius:10px;padding:3px 8px;font-size:clamp(11px,3vw,15px);text-align:center}
+.rolebanner{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;background:rgba(255,255,255,.92);color:var(--cellink);border:2px solid var(--accent2);font-weight:800;border-radius:10px;padding:4px 8px;font-size:clamp(11px,2.8vw,13px);text-align:center}
+.rolebanner .roletext{line-height:1.2}
+.rolebanner .rolebtn{font-size:clamp(11px,2.8vw,13px);padding:3px 9px;border-width:2px;box-shadow:0 2px 0 rgba(0,0,0,.18)}
 .verifybanner{background:#ffd400;color:#222;font-weight:800;text-align:center;padding:4px 8px;font-size:13px;position:relative;z-index:4}
 /* landscape: side panel */
 #card.land .cardmain{flex-direction:row;gap:10px;padding-left:calc(8px + env(safe-area-inset-left));padding-right:calc(8px + env(safe-area-inset-right))}
@@ -276,7 +279,10 @@ body.boardpage{margin:0;min-height:100%;display:flex;flex-direction:column}
 .board-how summary{cursor:pointer;font-weight:900}
 .board-list{flex:1;min-height:0;overflow:auto;max-width:1100px;width:100%;margin:0 auto;padding:4px}
 .board-empty{text-align:center;font-weight:800;padding:30px 12px;font-size:clamp(16px,3vw,22px)}
-.lb-row{display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 12px;align-items:center;background:var(--paper);color:var(--cellink);border:3px solid var(--accent2);border-radius:16px;padding:10px 12px;margin:0 0 10px;box-shadow:0 4px 0 rgba(0,0,0,.2);animation:lb-in .35s ease-out}
+.lb-row{display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 12px;align-items:center;background:var(--paper);color:var(--cellink);border:3px solid var(--accent2);border-radius:16px;padding:10px 12px;margin:0 0 10px;box-shadow:0 4px 0 rgba(0,0,0,.2);animation:lb-in .35s ease-out;cursor:pointer;transition:transform .12s ease,box-shadow .12s ease}
+.lb-row:hover{transform:translateY(-1px)}
+.lb-row:active{transform:translateY(1px)}
+.lb-row:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @keyframes lb-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .lb-row.locked{background:linear-gradient(#fff6c8,#ffe27a);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent2),0 4px 0 rgba(0,0,0,.2)}
 .lb-row.oneaway{border-color:#c8102e;animation:oneaway 1s ease-in-out infinite alternate}
@@ -307,6 +313,27 @@ body.boardpage{margin:0;min-height:100%;display:flex;flex-direction:column}
   .boardhead .gtitle{font-size:60px}
 }
 #boardApp .themes{max-width:720px;margin:8px auto 0}
+
+.lb-tap-hint{font-size:11px;font-weight:700;opacity:.7;margin-top:2px}
+.lb-preview-box{max-width:540px;width:min(94vw,540px);max-height:90vh;overflow:auto;text-align:center}
+.lb-preview-head{margin-bottom:10px}
+.lb-preview-team{font-size:clamp(20px,5vw,28px);font-weight:900;margin:0 0 4px;overflow-wrap:anywhere}
+.lb-preview-status{font-weight:900;font-size:clamp(14px,3.4vw,17px);color:var(--accent);margin-bottom:2px}
+.lb-preview-status.locked{color:#0f6b34}
+.lb-preview-meta{font-weight:700;font-size:13px;opacity:.85}
+.lb-preview-letters{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-width:340px;margin:8px auto 4px;font-weight:900;font-size:16px;color:var(--accent);letter-spacing:1px}
+.lb-preview-letters.revealed{max-width:480px}
+.lb-mini-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:0 auto 10px}
+.lb-mini-grid.shaded{max-width:320px}
+.lb-mini-grid.shaded .lb-cell{aspect-ratio:1/1;border-radius:10px;border:2px solid #cbd5e1;background:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
+.lb-mini-grid.shaded .lb-cell.filled{background:#16a34a;border-color:#15803d;color:#fff}
+.lb-mini-grid.shaded .lb-cell.free{background:#16a34a;border-color:#15803d;color:#fff}
+.lb-mini-grid.revealed{max-width:480px;gap:4px}
+.lb-mini-grid.revealed .lb-cell{aspect-ratio:1/1;border-radius:8px;border:2px solid var(--accent2);background:#fff;color:var(--cellink);display:flex;align-items:center;justify-content:center;text-align:center;padding:3px;font-size:clamp(9px,2.2vw,12px);font-weight:700;line-height:1.12;overflow:hidden;overflow-wrap:anywhere}
+.lb-mini-grid.revealed .lb-cell.filled{background:rgba(15,107,52,.16);border-color:#0f6b34;font-weight:800}
+.lb-mini-grid.revealed .lb-cell.free{background:var(--accent2);font-weight:900}
+.lb-mini-grid.revealed .lb-cell.win{background:linear-gradient(#fff3a8,#ffd23f);border-color:#c8102e;box-shadow:0 0 0 2px rgba(200,16,46,.35);font-weight:900}
+.lb-preview-note{font-size:12px;font-weight:700;opacity:.85;margin:4px 0 10px}
 </style>
 </head>
 <body class="boardpage" data-theme="sweater" data-bingo="a">
@@ -327,7 +354,7 @@ body.boardpage{margin:0;min-height:100%;display:flex;flex-direction:column}
       Finished (locked-in) teams are listed first, earliest lock-in time at the top.
       Everyone else is ranked by how many squares they still need to complete their goal
       (the best / shortest remaining path), then by most squares marked, then by most
-      recent progress. The board never shows another team’s card items or trivia questions.
+      recent progress. Tap any team to preview their 5×5 grid — item labels stay hidden while playing and are revealed once a team locks in.
     </details>
   </header>
   <div class="board-list" id="lbList" aria-live="polite"></div>
@@ -385,6 +412,7 @@ var CARD_ID_MAX=16;
 var WK_LEN=32; /* random write token; not the &s= signature */
 var PAYLOAD_MAX=2000;
 var RATE_MAX=8;
+var SYNC_RATE_MAX=16;
 var RATE_WINDOW_MS=10000;
 var LOCK_MIN_MS=1577836800000; /* 2020-01-01 UTC */
 var LOCK_FUTURE_MS=3600000;
@@ -394,6 +422,66 @@ var DEMO_KEY='xlb:board:demo';
 var WT_RE=/^[0-9a-f]{32}$/;
 var WK_RE=WT_RE; /* alias: tests and older names */
 var ID_RE=/^[A-Za-z0-9]{1,16}$/;
+var DEVICE_RE=/^[A-Za-z0-9_-]{4,64}$/;
+var SYNC_PAYLOAD_MAX=12000;
+var CARD_POLL_MS=5000;
+var DEVICE_ID_KEY='xlb:deviceId';
+var _memDeviceId=null;
+
+function getDeviceId(){
+  try{
+    if(typeof localStorage!=='undefined'){
+      var existing=localStorage.getItem(DEVICE_ID_KEY);
+      if(existing&&DEVICE_RE.test(existing))return existing;
+      var created='dev_'+mintWriteToken().slice(0,16);
+      localStorage.setItem(DEVICE_ID_KEY,created);
+      return created;
+    }
+  }catch(e){}
+  if(!_memDeviceId)_memDeviceId='dev_'+mintWriteToken().slice(0,16);
+  return _memDeviceId;
+}
+function setDeviceId(id){
+  _memDeviceId=id||null;
+  try{
+    if(typeof localStorage!=='undefined'){
+      if(id)localStorage.setItem(DEVICE_ID_KEY,String(id));
+      else localStorage.removeItem(DEVICE_ID_KEY);
+    }
+  }catch(e){}
+}
+function defaultCellMarks(free){
+  var m=[],i;
+  for(i=0;i<25;i++)m.push(false);
+  if(free!==false)m[12]=true;
+  return m;
+}
+function defaultCellTs(ts){
+  var t=[],i,v=+ts>0?Math.floor(+ts):0;
+  for(i=0;i<25;i++)t.push(v);
+  return t;
+}
+function winningCells(goal,marks){
+  marks=marks||[];
+  var n=GOAL_N[goal],i,j,wins,u,out;
+  if(n){
+    wins=[];
+    for(i=0;i<LINES.length;i++){
+      var ok=true;
+      for(j=0;j<LINES[i].length;j++)if(!marks[LINES[i][j]]){ok=false;break}
+      if(ok)wins.push(LINES[i]);
+    }
+    if(wins.length<n)return [];
+    u={};out=[];
+    for(i=0;i<wins.length;i++)for(j=0;j<wins[i].length;j++)if(!u[wins[i][j]]){u[wins[i][j]]=1;out.push(wins[i][j])}
+    return out;
+  }
+  if(SHAPES[goal]){
+    for(i=0;i<SHAPES[goal].length;i++)if(!marks[SHAPES[goal][i]])return [];
+    return SHAPES[goal].slice();
+  }
+  return winningCells('line',marks);
+}
 
 function codePointCount(s){return Array.from(String(s==null?'':s)).length}
 function truncateTo(s,max){
@@ -530,6 +618,12 @@ function rankTeams(rows){
 
 function publicRow(row){
   if(!row)return null;
+  var free=row.free!==false;
+  var rawMarks=row.cellMarks||row.cell_marks;
+  var cellMarks=(Array.isArray(rawMarks)&&rawMarks.length===25)?rawMarks.map(Boolean):defaultCellMarks(free);
+  var locked=!!row.locked;
+  var rawItems=row.items;
+  var items=(locked&&Array.isArray(rawItems)&&(rawItems.length===24||rawItems.length===25))?rawItems.slice():null;
   return {
     id:row.id||row.card_id,
     team:String(row.team||''),
@@ -538,12 +632,15 @@ function publicRow(row){
     goal:String(row.goal||'line'),
     needed:+row.needed,
     marked:+row.marked,
-    locked:!!row.locked,
+    locked:locked,
     lockMs:row.lockMs==null&&row.lock_ms==null?null:+(row.lockMs||row.lock_ms),
     updatedMs:+(row.updatedMs||row.updated_ms||0),
     theme:row.theme||'',
     test:!!row.test,
-    receivedAt:row.receivedAt||row.received_at||null
+    receivedAt:row.receivedAt||row.received_at||null,
+    free:free,
+    cellMarks:cellMarks,
+    items:items
   };
 }
 
@@ -577,6 +674,9 @@ function makeStore(seed){
     },
     register:function(payload){return registerCards(rows,payload)},
     upsert:function(payload,wt){return applyReport(rows,payload,wt)},
+    sync:function(payload,wt){return syncCard(rows,payload,wt)},
+    readState:function(event,cardId,test,wt,deviceId){return readCardState(rows,event,cardId,test,wt,deviceId)},
+    claimPrimary:function(event,cardId,test,deviceId,wt){return claimPrimary(rows,event,cardId,test,deviceId,wt)},
     reset:function(payload,orgKey,pw){return resetCard(rows,payload,orgKey,pw)},
     wipeEvent:function(event){
       var ev=eventName(event),ek=eventKey(ev),kept=[],i,n=0;
@@ -609,13 +709,18 @@ function registerCards(rows,payload){
     if(!WT_RE.test(wt)||!WT_RE.test(wtt)||wt===wtt)return {ok:false,status:400,error:'bad write token'};
     needed=clampInt(c.needed!=null?c.needed:25,0,25);
     marked=clampInt(c.marked!=null?c.marked:0,0,25);
+    var free=c.free!==false;
+    var items=(Array.isArray(c.items)&&(c.items.length===24||c.items.length===25))?c.items.map(String):null;
     function stub(test,token){
       return {
         id:String(c.id),team:clipTeam(c.team),event:ev,eventKey:ek,
         goal:GOAL_IDS.indexOf(c.goal)>=0?c.goal:'line',needed:needed,marked:marked,
         locked:false,lockMs:null,updatedMs:0,theme:clipTheme(c.theme||''),
         test:!!test,wt:token,orgKeyHash:org,registeredAt:now,receivedAt:null,
-        writeWindowStart:null,writesInWindow:0,registered:true
+        writeWindowStart:null,writesInWindow:0,registered:true,
+        free:free,items:items?items.slice():null,
+        cellMarks:defaultCellMarks(free),cellTs:defaultCellTs(0),
+        stateRev:0,primaryDeviceId:null,triviaDeviceId:null,triviaUntilMs:null
       };
     }
     rows.push(stub(false,wt));
@@ -663,6 +768,14 @@ function applyReport(rows,payload,wt){
     updatedMs:updated,theme:payload.theme,test:test,wt:existing.wt,
     orgKeyHash:existing.orgKeyHash,registeredAt:existing.registeredAt,
     receivedAt:now,registered:true,seed:existing.seed,
+    free:existing.free!==false,
+    items:existing.items?existing.items.slice():null,
+    cellMarks:Array.isArray(existing.cellMarks)&&existing.cellMarks.length===25?existing.cellMarks.slice():defaultCellMarks(existing.free!==false),
+    cellTs:Array.isArray(existing.cellTs)&&existing.cellTs.length===25?existing.cellTs.slice():defaultCellTs(0),
+    stateRev:(existing.stateRev||0)+1,
+    primaryDeviceId:existing.primaryDeviceId||null,
+    triviaDeviceId:existing.triviaDeviceId||null,
+    triviaUntilMs:existing.triviaUntilMs||null,
     writeWindowStart:inWin?existing.writeWindowStart:now,
     writesInWindow:inWin?(existing.writesInWindow||0)+1:1
   };
@@ -681,9 +794,220 @@ function resetCard(rows,payload,orgKey,pw){
   if(!admin){
     if(!row.orgKeyHash||!orgKey||row.orgKeyHash!==orgKey)return {ok:false,status:403,error:'bad organizer code'};
   }
-  row.locked=false;row.lockMs=null;row.receivedAt=Date.now();
+  var now=Date.now();
+  var free=row.free!==false;
+  row.locked=false;row.lockMs=null;row.receivedAt=now;
+  row.cellMarks=defaultCellMarks(free);
+  row.cellTs=defaultCellTs(now);
+  row.marked=markedCount(row.cellMarks);
+  row.needed=squaresNeeded(row.goal,row.cellMarks);
+  row.triviaDeviceId=null;row.triviaUntilMs=null;
+  row.stateRev=(row.stateRev||0)+1;
   rows[idx]=row;
   return {ok:true,status:200,row:publicRow(row)};
+}
+
+function cardStateJson(row,nowMs){
+  var now=nowMs||Date.now();
+  var free=row.free!==false;
+  var cm=(Array.isArray(row.cellMarks)&&row.cellMarks.length===25)?row.cellMarks.map(Boolean):defaultCellMarks(free);
+  var ct=(Array.isArray(row.cellTs)&&row.cellTs.length===25)?row.cellTs.map(function(x){return +x||0}):defaultCellTs(0);
+  var activeTrivia=row.triviaUntilMs!=null&&+row.triviaUntilMs>now;
+  return {
+    card_id:row.id,
+    event:row.event,
+    test:!!row.test,
+    state_rev:row.stateRev||0,
+    cell_marks:cm,
+    cell_ts:ct,
+    items:Array.isArray(row.items)?row.items.slice():null,
+    free:free,
+    marked:+row.marked,
+    needed:+row.needed,
+    locked:!!row.locked,
+    lock_ms:row.lockMs!=null?+row.lockMs:null,
+    primary_device_id:row.primaryDeviceId||null,
+    trivia_device_id:activeTrivia?(row.triviaDeviceId||null):null,
+    trivia_until_ms:activeTrivia?+row.triviaUntilMs:null,
+    server_now_ms:now
+  };
+}
+
+function syncCard(rows,payload,wt){
+  if(!WT_RE.test(String(wt||'')))return {ok:false,status:403,error:'bad write token'};
+  if(!payload||typeof payload!=='object')return {ok:false,status:400,error:'bad payload'};
+  if(JSON.stringify(payload).length>SYNC_PAYLOAD_MAX)return {ok:false,status:400,error:'bad payload'};
+  var id=String(payload.id||'');
+  var ev=clipEvent(payload.event);
+  var test=!!payload.test;
+  var team=payload.team!=null?clipTeam(payload.team):null;
+  var goal=payload.goal!=null?String(payload.goal):null;
+  var theme=payload.theme!=null?clipTheme(payload.theme):'';
+  var deviceId=payload.deviceId?String(payload.deviceId).trim():null;
+  if(!ID_RE.test(id))return {ok:false,status:400,error:'bad card id'};
+  if(!ev)return {ok:false,status:400,error:'bad event'};
+  if(team!==null&&!team)return {ok:false,status:400,error:'bad team'};
+  if(goal!==null&&GOAL_IDS.indexOf(goal)<0)return {ok:false,status:400,error:'bad goal'};
+  if(deviceId!==null&&!DEVICE_RE.test(deviceId))return {ok:false,status:400,error:'bad device id'};
+
+  var ek=eventKey(ev);
+  var idx=findRow(rows,ek,id,test),existing=idx>=0?rows[idx]:null;
+  if(!existing)return {ok:false,status:403,error:'not registered'};
+  if(existing.wt!==wt)return {ok:false,status:403,error:'not your card'};
+
+  var now=Date.now();
+  var inWin=existing.writeWindowStart!=null&&now-existing.writeWindowStart<RATE_WINDOW_MS;
+  if(inWin&&(existing.writesInWindow||0)>=SYNC_RATE_MAX)return {ok:false,status:429,error:'rate limited'};
+
+  if(existing.locked){
+    existing.receivedAt=now;
+    existing.writeWindowStart=inWin?existing.writeWindowStart:now;
+    existing.writesInWindow=inWin?(existing.writesInWindow||0)+1:1;
+    return {ok:true,status:200,data:cardStateJson(existing,now),row:publicRow(existing),frozen:true};
+  }
+
+  var primary=existing.primaryDeviceId||null;
+  if(!primary&&deviceId)primary=deviceId;
+
+  var locked=!!payload.locked;
+  if(locked&&(!deviceId||deviceId!==primary))return {ok:false,status:403,error:'not primary device'};
+  if(payload.triviaActive===true&&(!deviceId||deviceId!==primary))return {ok:false,status:403,error:'not primary device'};
+
+  var items=Array.isArray(existing.items)?existing.items.slice():null;
+  if(Array.isArray(payload.items)&&(payload.items.length===24||payload.items.length===25)){
+    var incItems=payload.items.map(String);
+    if(!items){
+      items=incItems;
+    }else if(incItems.join('\0')!==items.join('\0')){
+      if(!deviceId||deviceId!==primary)return {ok:false,status:403,error:'not primary device'};
+      items=incItems;
+    }
+  }
+
+  var lockMs=locked?secMs(payload.lockMs):null;
+  if(locked){
+    if(!(lockMs>0))return {ok:false,status:400,error:'bad lock time'};
+    if(lockMs<LOCK_MIN_MS||lockMs>now+LOCK_FUTURE_MS)return {ok:false,status:400,error:'bad lock time'};
+    if(existing.registeredAt&&lockMs<existing.registeredAt-300000)return {ok:false,status:400,error:'bad lock time'};
+  }
+
+  var free=existing.free!==false;
+  var curMarks=(Array.isArray(existing.cellMarks)&&existing.cellMarks.length===25)?existing.cellMarks.map(Boolean):defaultCellMarks(free);
+  var curTs=(Array.isArray(existing.cellTs)&&existing.cellTs.length===25)?existing.cellTs.map(function(x){return +x||0}):defaultCellTs(0);
+  var incMarks=(Array.isArray(payload.cellMarks)&&payload.cellMarks.length===25)?payload.cellMarks:null;
+  var incTs=(Array.isArray(payload.cellTs)&&payload.cellTs.length===25)?payload.cellTs:null;
+  var mergedMarks=[],mergedTs=[],i;
+  for(i=0;i<25;i++){
+    var cm=!!curMarks[i],ct=+curTs[i]||0;
+    if(incMarks&&incTs){
+      var im=!!incMarks[i],it=Math.max(0,+incTs[i]||0);
+      if(free&&i===12){
+        cm=true;ct=Math.max(ct,it);
+      }else if(it>ct||(it===ct&&im&&!cm)){
+        cm=im;ct=it;
+      }
+    }else if(free&&i===12){
+      cm=true;
+    }
+    mergedMarks.push(cm);
+    mergedTs.push(ct);
+  }
+
+  var useGoal=existing.goal;
+  var marked=markedCount(mergedMarks);
+  var needed=squaresNeeded(useGoal,mergedMarks);
+
+  var triviaDev=existing.triviaDeviceId||null;
+  var triviaUntil=existing.triviaUntilMs!=null?+existing.triviaUntilMs:null;
+  if(triviaUntil!=null&&triviaUntil<=now){triviaDev=null;triviaUntil=null}
+  if(locked){
+    triviaDev=null;triviaUntil=null;
+  }else if(payload.triviaActive!==undefined&&deviceId===primary){
+    if(payload.triviaActive){
+      triviaDev=deviceId;
+      var reqUntil=+payload.triviaUntilMs;
+      triviaUntil=(reqUntil>0)?Math.min(now+20000,Math.max(now,reqUntil)):(now+16000);
+    }else{
+      triviaDev=null;triviaUntil=null;
+    }
+  }
+
+  var updated=secMs(+payload.updatedMs||now)||secMs(now);
+  var row={
+    id:existing.id,
+    team:team||existing.team,
+    event:existing.event,
+    eventKey:ek,
+    goal:useGoal,
+    needed:needed,
+    marked:marked,
+    locked:locked,
+    lockMs:lockMs,
+    updatedMs:Math.max(coalesceNum(existing.updatedMs,0),updated),
+    theme:theme||existing.theme,
+    test:test,
+    wt:existing.wt,
+    orgKeyHash:existing.orgKeyHash,
+    registeredAt:existing.registeredAt,
+    receivedAt:now,
+    registered:true,
+    seed:existing.seed,
+    free:free,
+    items:items,
+    cellMarks:mergedMarks,
+    cellTs:mergedTs,
+    stateRev:(existing.stateRev||0)+1,
+    primaryDeviceId:primary,
+    triviaDeviceId:triviaDev,
+    triviaUntilMs:triviaUntil,
+    writeWindowStart:inWin?existing.writeWindowStart:now,
+    writesInWindow:inWin?(existing.writesInWindow||0)+1:1
+  };
+  rows[idx]=row;
+  return {ok:true,status:200,data:cardStateJson(row,now),row:publicRow(row)};
+}
+
+function readCardState(rows,event,cardId,test,wt,deviceId){
+  if(!WT_RE.test(String(wt||'')))return {ok:false,status:403,error:'bad write token'};
+  var id=String(cardId||'');
+  var ev=clipEvent(event);
+  if(!ID_RE.test(id))return {ok:false,status:400,error:'bad card id'};
+  if(!ev)return {ok:false,status:400,error:'bad event'};
+  var dev=deviceId?String(deviceId).trim():null;
+  if(dev!==null&&!DEVICE_RE.test(dev))return {ok:false,status:400,error:'bad device id'};
+  var ek=eventKey(ev);
+  var idx=findRow(rows,ek,id,!!test),existing=idx>=0?rows[idx]:null;
+  if(!existing)return {ok:false,status:403,error:'not registered'};
+  if(existing.wt!==wt)return {ok:false,status:403,error:'not your card'};
+  if(!existing.primaryDeviceId&&dev&&!existing.locked){
+    existing.primaryDeviceId=dev;
+    existing.stateRev=(existing.stateRev||0)+1;
+  }
+  return {ok:true,status:200,data:cardStateJson(existing,Date.now())};
+}
+
+function claimPrimary(rows,event,cardId,test,deviceId,wt){
+  if(!WT_RE.test(String(wt||'')))return {ok:false,status:403,error:'bad write token'};
+  var id=String(cardId||'');
+  var ev=clipEvent(event);
+  var dev=deviceId?String(deviceId).trim():'';
+  if(!ID_RE.test(id))return {ok:false,status:400,error:'bad card id'};
+  if(!ev)return {ok:false,status:400,error:'bad event'};
+  if(!DEVICE_RE.test(dev))return {ok:false,status:400,error:'bad device id'};
+  var ek=eventKey(ev);
+  var idx=findRow(rows,ek,id,!!test),existing=idx>=0?rows[idx]:null;
+  if(!existing)return {ok:false,status:403,error:'not registered'};
+  if(existing.wt!==wt)return {ok:false,status:403,error:'not your card'};
+  var now=Date.now();
+  if(existing.locked)return {ok:false,status:409,error:'card is locked'};
+  if(existing.triviaUntilMs!=null&&+existing.triviaUntilMs>now&&existing.triviaDeviceId&&existing.triviaDeviceId!==dev){
+    return {ok:false,status:409,error:'trivia in progress'};
+  }
+  existing.primaryDeviceId=dev;
+  if(existing.triviaUntilMs!=null&&+existing.triviaUntilMs<=now){existing.triviaDeviceId=null;existing.triviaUntilMs=null}
+  existing.stateRev=(existing.stateRev||0)+1;
+  existing.receivedAt=now;
+  return {ok:true,status:200,data:cardStateJson(existing,now)};
 }
 
 function validatePayload(p,wt){
@@ -772,7 +1096,7 @@ function httpReport(base,anon,payload,wt){
   return httpRpc(base,anon,'report_card',{payload:payload,wt:wt});
 }
 function httpList(base,anon,event,test){
-  var u=String(base).replace(/\/$/,'')+'/rest/v1/board?event=eq.'+encodeURIComponent(eventName(event))+'&test=eq.'+(test?'true':'false')+'&select=card_id,event,event_key,team,goal,needed,marked,locked,lock_ms,updated_ms,theme,test,received_at';
+  var u=String(base).replace(/\/$/,'')+'/rest/v1/board?event=eq.'+encodeURIComponent(eventName(event))+'&test=eq.'+(test?'true':'false')+'&select=card_id,event,event_key,team,goal,needed,marked,locked,lock_ms,updated_ms,theme,test,received_at,free,cell_marks,items';
   return fetch(u,{headers:{'apikey':anon||'local','Authorization':'Bearer '+(anon||'local')}}).then(function(res){
     if(!res.ok)return Promise.reject(new Error('list failed '+res.status));
     return res.json();
@@ -781,7 +1105,7 @@ function httpList(base,anon,event,test){
       return publicRow({
         id:r.card_id||r.id,team:r.team,event:r.event,eventKey:r.event_key||r.eventKey,
         goal:r.goal,needed:r.needed,marked:r.marked,locked:r.locked,
-        lockMs:r.lock_ms,updatedMs:r.updated_ms,theme:r.theme,test:r.test,receivedAt:r.received_at
+        lockMs:r.lock_ms,updatedMs:r.updated_ms,theme:r.theme,test:r.test,receivedAt:r.received_at,free:r.free,cellMarks:r.cell_marks,items:r.items
       });
     }));
   });
@@ -832,6 +1156,21 @@ function demoStore(){
   return {
     upsert:function(payload,wt){
       var r=applyReport(all._all,payload,wt);
+      if(r.ok)lsSet(DEMO_KEY,all);
+      return r;
+    },
+    sync:function(payload,wt){
+      var r=syncCard(all._all,payload,wt);
+      if(r.ok)lsSet(DEMO_KEY,all);
+      return r;
+    },
+    readState:function(event,cardId,test,wt,deviceId){
+      var r=readCardState(all._all,event,cardId,test,wt,deviceId);
+      if(r.ok)lsSet(DEMO_KEY,all);
+      return r;
+    },
+    claimPrimary:function(event,cardId,test,deviceId,wt){
+      var r=claimPrimary(all._all,event,cardId,test,deviceId,wt);
       if(r.ok)lsSet(DEMO_KEY,all);
       return r;
     },
@@ -903,6 +1242,29 @@ function postWipeAll(pw){
   if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','wipe_all',{p_pw:pw});
   return Promise.resolve(demoStore().wipeAll());
 }
+function postSyncCard(payload,wt){
+  var c=config(),p=activeProvider();
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'sync_card',{payload:payload,wt:wt});
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','sync_card',{payload:payload,wt:wt});
+  try{return Promise.resolve(demoStore().sync(payload,wt))}
+  catch(e){return Promise.resolve({ok:false,status:0,error:String(e&&e.message||e)})}
+}
+function fetchCardState(event,cardId,test,wt,deviceId){
+  var c=config(),p=activeProvider();
+  var body={p_event:eventName(event),p_card_id:String(cardId||''),p_test:!!test,wt:wt,p_device_id:deviceId||null};
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'read_card_state',body);
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','read_card_state',body);
+  try{return Promise.resolve(demoStore().readState(event,cardId,test,wt,deviceId))}
+  catch(e){return Promise.resolve({ok:false,status:0,error:String(e&&e.message||e)})}
+}
+function postClaimPrimary(event,cardId,test,deviceId,wt){
+  var c=config(),p=activeProvider();
+  var body={p_event:eventName(event),p_card_id:String(cardId||''),p_test:!!test,p_device_id:String(deviceId||''),wt:wt};
+  if(p==='supabase')return httpRpc(c.supabaseUrl,c.supabaseAnonKey,'claim_primary',body);
+  if(p==='mock')return httpRpc(c.mockUrl,c.supabaseAnonKey||'local','claim_primary',body);
+  try{return Promise.resolve(demoStore().claimPrimary(event,cardId,test,deviceId,wt))}
+  catch(e){return Promise.resolve({ok:false,status:0,error:String(e&&e.message||e)})}
+}
 function postResetCard(payload,orgKey,pw){
   var c=config(),p=activeProvider();
   var body={p_payload:payload,p_org_key:orgKey||null,p_pw:pw||null};
@@ -915,13 +1277,13 @@ function postResetCard(payload,orgKey,pw){
 function readQueue(){var q=lsGet(QUEUE_KEY,[]);return Array.isArray(q)?q:[]}
 function writeQueue(q){lsSet(QUEUE_KEY,q)}
 
-function enqueue(payload,wt){
+function enqueue(payload,wt,mode){
   try{
     var q=readQueue(),i,seq=0,item;
     /* each queued entry gets a unique seq so a completed send can tell whether it is still the entry it sent */
     for(i=0;i<q.length;i++)if(q[i]&&+q[i].seq>seq)seq=+q[i].seq;
     seq=Math.max(seq,queueSeq)+1;queueSeq=seq;
-    item={payload:payload,wt:wt,wk:wt,tries:0,queuedMs:Date.now(),nextTry:0,seq:seq};
+    item={payload:payload,wt:wt,wk:wt,mode:mode||'report',tries:0,queuedMs:Date.now(),nextTry:0,seq:seq};
     for(i=0;i<q.length;i++)if(q[i]&&q[i].payload&&q[i].payload.id===payload.id&&!!q[i].payload.test===!!payload.test){
       /* a queued lock-in is never replaced by an older, unlocked state */
       if(q[i].payload.locked&&!(payload&&payload.locked))return;
@@ -931,8 +1293,13 @@ function enqueue(payload,wt){
   }catch(e){}
 }
 
-var flushing=false,authFailCount=0,syncListeners=[],queueSeq=0;
+var flushing=false,authFailCount=0,syncListeners=[],cardStateListeners=[],queueSeq=0;
 function onSyncStatus(fn){if(typeof fn==='function')syncListeners.push(fn)}
+function onCardState(fn){if(typeof fn==='function')cardStateListeners.push(fn)}
+function notifyCardState(data){
+  if(!data)return;
+  for(var i=0;i<cardStateListeners.length;i++){try{cardStateListeners[i](data)}catch(e){}}
+}
 var activeCard=null,activeRejected=false;
 var OUTDATED_MSG='This card link is outdated or unregistered \u2014 ask the organizer for the latest link.';
 /* The card page tells the queue which card is open, so a rejection of some other
@@ -1002,8 +1369,11 @@ function entryKey(e,i){
 /* Permanent card rejections: the server says this card is not registered
    (e.g. its event was regenerated) or the write token is not its own.
    Retrying can never succeed, so the entry is dropped. */
+function isNotPrimaryError(status,error){
+  return status===403&&/not primary/i.test(String(error||''));
+}
 function isDeadCardRejection(status,error){
-  return isAuthError(status);
+  return isAuthError(status)&&!isNotPrimaryError(status,error);
 }
 function flushQueue(){
   if(flushing)return Promise.resolve();
@@ -1017,15 +1387,22 @@ function flushQueue(){
     var item=q[idx];
     if(!item){q.splice(idx,1);writeQueue(q);return next()}
     attempted[entryKey(item,idx)]=1;
-    return postReport(item.payload,item.wt||item.wk).then(function(r){
+    var sendFn=(item.mode==='sync')?postSyncCard:postReport;
+    return sendFn(item.payload,item.wt||item.wk).then(function(r){
       if(r&&r.ok){
         authFailCount=0;
         removeSent(item);
+        if(item.mode==='sync'&&r.data)notifyCardState(r.data);
         if(isActiveItem(item)){activeRejected=false;setSyncStatus('ok')}
         return next();
       }
       if(r&&isRateLimited(r.status,r.error)){
         bumpSent(item,Math.min(30000,2000*Math.pow(2,Math.min((item.tries||0)+1,4))));
+        return next();
+      }
+      if(r&&isNotPrimaryError(r.status,r.error)){
+        removeSent(item);
+        if(isActiveItem(item))setSyncStatus('not_primary',r.error);
         return next();
       }
       if(r&&isDeadCardRejection(r.status,r.error)){
@@ -1082,6 +1459,82 @@ function reportProgress(card,state,opts){
   }catch(e){}
 }
 
+function syncProgress(card,state,opts){
+  try{
+    if(!card||!state||!state.marks)return;
+    if(opts&&opts.verify)return;
+    if(opts&&opts.tamper)return;
+    var test=!!(opts&&opts.test);
+    var wt=String((opts&&opts.wt)||(opts&&opts.wk)||'');
+    if(!WT_RE.test(wt))return;
+    var cellMarks=state.marks.slice(0,25).map(Boolean);
+    while(cellMarks.length<25)cellMarks.push(false);
+    if(card.free!==false)cellMarks[12]=true;
+    var cellTs=Array.isArray(state.cellTs)&&state.cellTs.length===25
+      ?state.cellTs.map(function(x){return Math.max(0,+x||0)})
+      :defaultCellTs(0);
+    var payload={
+      id:String(card.id||'').slice(0,CARD_ID_MAX),
+      team:clipTeam(card.team),
+      event:clipEvent(card.event),
+      goal:GOAL_IDS.indexOf(card.goal)>=0?card.goal:'line',
+      locked:!!state.locked,
+      lockMs:state.locked&&state.locked.ms?secMs(+state.locked.ms):null,
+      updatedMs:secMs(Date.now()),
+      theme:clipTheme(state.theme||card.theme||''),
+      test:test,
+      deviceId:(opts&&opts.deviceId)||getDeviceId(),
+      cellMarks:cellMarks,
+      cellTs:cellTs
+    };
+    if(opts&&opts.includeItems&&Array.isArray(card.items)&&(card.items.length===24||card.items.length===25)){
+      payload.items=card.items.slice();
+    }
+    if(opts&&opts.triviaActive!==undefined){
+      payload.triviaActive=!!opts.triviaActive;
+      if(opts.triviaUntilMs)payload.triviaUntilMs=+opts.triviaUntilMs;
+    }
+    if(!payload.team||!ID_RE.test(payload.id))return;
+    setActiveCard({id:payload.id,event:payload.event},payload.test);
+    enqueue(payload,wt,'sync');
+    flushQueue();
+  }catch(e){}
+}
+
+function subscribeCardState(card,test,wt,onState,opts){
+  var stopped=false,timer=null,inflight=false;
+  var every=(opts&&+opts.intervalMs>0)?+opts.intervalMs:CARD_POLL_MS;
+  var dev=(opts&&opts.deviceId)||getDeviceId();
+  function tick(){
+    if(stopped||inflight||!card||!WT_RE.test(String(wt||'')))return Promise.resolve();
+    inflight=true;
+    return fetchCardState(card.event,card.id,!!test,wt,dev).then(function(r){
+      inflight=false;
+      if(stopped)return;
+      if(r&&r.ok&&r.data){
+        if(typeof onState==='function')onState(r.data);
+      }else if(r&&isDeadCardRejection(r.status,r.error)){
+        if(activeCard===cardKey(card.id,card.event,!!test)){
+          activeRejected=true;
+          setSyncStatus('outdated',r.status);
+        }
+      }
+    }).catch(function(){inflight=false});
+  }
+  function arm(){if(timer)clearInterval(timer);timer=setInterval(tick,every)}
+  function onVis(){if(typeof document!=='undefined'&&document.visibilityState==='visible')tick()}
+  if(typeof addEventListener==='function')addEventListener('visibilitychange',onVis);
+  tick();arm();
+  var stop=function(){
+    stopped=true;
+    if(timer)clearInterval(timer);
+    if(typeof removeEventListener==='function')removeEventListener('visibilitychange',onVis);
+  };
+  stop.refresh=function(){if(stopped)return Promise.resolve();arm();return tick()};
+  stop.intervalMs=every;
+  return stop;
+}
+
 /* Loads the board immediately, then every POLL_MS (60 s). The returned stop
    function also has .refresh() for a manual refresh / tab-focus refresh;
    a refresh restarts the 60 s timer so loads never bunch up. */
@@ -1117,7 +1570,7 @@ function goalName(id){
 var api={
   DEFAULT_EVENT:DEFAULT_EVENT,
   TEAM_MAX:TEAM_MAX,EVENT_MAX:EVENT_MAX,EVENT_INPUT_MAX:EVENT_INPUT_MAX,THEME_MAX:THEME_MAX,CARD_ID_MAX:CARD_ID_MAX,WK_LEN:WK_LEN,PAYLOAD_MAX:PAYLOAD_MAX,
-  RATE_MAX:RATE_MAX,RATE_WINDOW_MS:RATE_WINDOW_MS,POLL_MS:POLL_MS,LOCK_MIN_MS:LOCK_MIN_MS,
+  RATE_MAX:RATE_MAX,RATE_WINDOW_MS:RATE_WINDOW_MS,POLL_MS:POLL_MS,CARD_POLL_MS:CARD_POLL_MS,LOCK_MIN_MS:LOCK_MIN_MS,SYNC_PAYLOAD_MAX:SYNC_PAYLOAD_MAX,DEVICE_ID_KEY:DEVICE_ID_KEY,
   codePointCount:codePointCount,truncateTo:truncateTo,clipTeam:clipTeam,clipEvent:clipEvent,clipTheme:clipTheme,sanitizePayload:sanitizePayload,isFatalClientError:isFatalClientError,isAuthError:isAuthError,isRateLimited:isRateLimited,secMs:secMs,mintWriteToken:mintWriteToken,
   GOAL_IDS:GOAL_IDS,
   LINES:LINES,
@@ -1126,9 +1579,17 @@ var api={
   eventKey:eventKey,
   squaresNeeded:squaresNeeded,
   markedCount:markedCount,
+  winningCells:winningCells,
+  defaultCellMarks:defaultCellMarks,
+  defaultCellTs:defaultCellTs,
+  getDeviceId:getDeviceId,
+  setDeviceId:setDeviceId,
   rankTeams:rankTeams,
   publicRow:publicRow,
   applyReport:applyReport,
+  syncCard:syncCard,
+  readCardState:readCardState,
+  claimPrimary:claimPrimary,
   registerCards:registerCards,
   resetCard:resetCard,
   validatePayload:validatePayload,
@@ -1137,6 +1598,9 @@ var api={
   activeProvider:activeProvider,
   listBoard:listBoard,
   postReport:postReport,
+  postSyncCard:postSyncCard,
+  fetchCardState:fetchCardState,
+  postClaimPrimary:postClaimPrimary,
   verifyAdmin:verifyAdmin,
   eventCardCount:eventCardCount,
   postRegister:postRegister,
@@ -1148,9 +1612,12 @@ var api={
   readQueue:readQueue,
   writeQueue:writeQueue,
   reportProgress:reportProgress,
+  syncProgress:syncProgress,
   onSyncStatus:onSyncStatus,
+  onCardState:onCardState,
   setActiveCard:setActiveCard,
   subscribe:subscribe,
+  subscribeCardState:subscribeCardState,
   boardUrl:boardUrl,
   fmtClock:fmtClock,
   fmtLocal:fmtLocal,
@@ -1201,19 +1668,87 @@ if(typeof addEventListener==='function'){
       box.innerHTML='<div class="board-empty">'+(err?'The board is temporarily unavailable.':'No teams have reported yet. Marks on a card show up here within a minute.')+'</div>';
       return;
     }
+    currentRows=rows.slice();
     box.innerHTML=rows.map(function(r){
       var one=r.needed===1&&!r.locked;
       var need=r.locked?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs,true)):'')):('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
       var flash=one?'<span class="lb-flash">🔥 ONE AWAY!</span>':'';
       var cls='lb-row'+(r.locked?' locked':'')+(one?' oneaway':'');
-      return '<article class="'+cls+'" data-rank="'+r.rank+'" data-id="'+esc(r.id)+'" data-needed="'+r.needed+'">'
+      var hint=r.locked?'Tap to view card':'Tap to preview grid';
+      return '<article class="'+cls+'" role="button" tabindex="0" data-rank="'+r.rank+'" data-id="'+esc(r.id)+'" data-needed="'+r.needed+'">'
         +'<div class="lb-rank">'+(r.rank===1?'🥇':r.rank===2?'🥈':r.rank===3?'🥉':r.rank)+'</div>'
         +'<div class="lb-main"><div class="lb-team">'+esc(r.team)+'</div>'
         +'<div class="lb-meta">🎯 '+esc(B.goalName(r.goal))+'</div></div>'
         +'<div class="lb-stat"><div class="lb-need">'+need+' '+flash+'</div>'
-        +'<div class="lb-marked">'+r.marked+' square'+(r.marked===1?'':'s')+' marked</div></div></article>';
+        +'<div class="lb-marked">'+r.marked+' square'+(r.marked===1?'':'s')+' marked</div>'
+        +'<div class="lb-tap-hint">'+hint+'</div></div></article>';
     }).join('');
   }
+  var currentRows=[];
+  function openPreview(id){
+    var r=null,i;
+    for(i=0;i<currentRows.length;i++)if(String(currentRows[i].id)===String(id)){r=currentRows[i];break}
+    if(!r)return;
+    document.querySelectorAll('.lb-preview-modal').forEach(function(x){x.remove()});
+    var free=r.free!==false;
+    var marks=(Array.isArray(r.cellMarks)&&r.cellMarks.length===25)?r.cellMarks:B.defaultCellMarks(free);
+    var reveal=!!(r.locked&&Array.isArray(r.items)&&(r.items.length===24||r.items.length===25));
+    var winSet={};
+    if(reveal&&B.winningCells){
+      B.winningCells(r.goal,marks).forEach(function(idx){winSet[idx]=1});
+    }
+    var cellsHtml='',labels=null;
+    if(reveal){
+      labels=r.items.slice(0,free?24:25);
+      if(free)labels.splice(12,0,null);
+    }
+    for(i=0;i<25;i++){
+      var isFree=free&&i===12;
+      var isFilled=!!marks[i]||isFree;
+      var isWin=!!winSet[i]&&isFilled;
+      var ccls='lb-cell'+(isFilled?' filled':'')+(isFree?' free':'')+(isWin?' win':'');
+      if(reveal){
+        var txt=isFree?'⭐ FREE':esc(labels[i]||'');
+        cellsHtml+='<div class="'+ccls+'" data-cell="'+i+'">'+txt+'</div>';
+      }else{
+        cellsHtml+='<div class="'+ccls+'" data-cell="'+i+'">'+(isFree?'⭐':'')+'</div>';
+      }
+    }
+    var status=r.locked
+      ?('🏆 Locked in'+(r.lockMs?' at '+esc(B.fmtClock(r.lockMs,true)):''))
+      :('⬜ '+r.needed+' square'+(r.needed===1?'':'s')+' needed');
+    var note=!r.locked
+      ?'Card items stay hidden until this team locks in.'
+      :(reveal?'Winning squares are highlighted in gold.':'Item labels were not recorded for this card.');
+    var m=document.createElement('div');
+    m.className='modal lb-preview-modal';
+    m.id='lbPreviewModal';
+    m.innerHTML='<div class="box lb-preview-box">'
+      +'<div class="lb-preview-head">'
+      +'<h2 class="lb-preview-team">'+esc(r.team)+'</h2>'
+      +'<div class="lb-preview-status'+(r.locked?' locked':'')+'">'+status+'</div>'
+      +'<div class="lb-preview-meta">🎯 '+esc(B.goalName(r.goal))+' · '+r.marked+'/25 marked</div>'
+      +'</div>'
+      +'<div class="lb-preview-letters'+(reveal?' revealed':'')+'"><span>B</span><span>I</span><span>N</span><span>G</span><span>O</span></div>'
+      +'<div class="lb-mini-grid '+(reveal?'revealed':'shaded')+'" data-mode="'+(reveal?'revealed':'shaded')+'">'+cellsHtml+'</div>'
+      +'<div class="lb-preview-note">'+note+'</div>'
+      +'<div class="row"><button class="btn big" type="button" data-act="close">Done</button></div>'
+      +'</div>';
+    m.addEventListener('click',function(e){
+      if(e.target===m||e.target.closest('[data-act="close"]'))m.remove();
+    });
+    document.body.appendChild(m);
+  }
+  $('#lbList').addEventListener('click',function(e){
+    var row=e.target.closest('.lb-row');
+    if(row&&row.dataset.id)openPreview(row.dataset.id);
+  });
+  $('#lbList').addEventListener('keydown',function(e){
+    if(e.key==='Enter'||e.key===' '){
+      var row=e.target.closest('.lb-row');
+      if(row&&row.dataset.id){e.preventDefault();openPreview(row.dataset.id)}
+    }
+  });
   var lastLoad=0;
   function stamp(err){lastLoad=Date.now();var u=$('#lbUpdated');if(u)u.textContent='Scores refresh once a minute'+(err?'.':' (last updated '+B.fmtClock(lastLoad,false)+').')}
   var sub=B.subscribe(ev,test,function(rows,provider,err){render(rows,provider,err);stamp(err)});
